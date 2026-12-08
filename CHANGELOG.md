@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.3
+- The bot's Discord status shows its version and live strategy (e.g. `v1.3 · equal_weight`), with "(dry run)" when live trades are simulated. Updates when the strategy or dry run setting changes.
+
 ## v1.2
 - `!cb status` now shows all settings (live strategy, dry run, paper trading), every strategy with the live one marked, and market conditions. `!cb strats` is removed.
 - The bot reports its version from the `VERSION` file (e.g. `v1.2`) in `!cb status` and the startup DM.

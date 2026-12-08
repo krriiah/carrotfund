@@ -104,7 +104,16 @@ class CarrotBot(discord.Client):
         self.channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
         self.version = read_version()
         print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
+        await self.update_presence()
         await self.dm(f"Online · {self.version} · {self.settings_line()}")
+
+    async def update_presence(self):
+        """Show the version and live strategy as the bot's Discord status."""
+        text = f"{self.version} · {self.live or 'no live strategy'}" + (" (dry run)" if self.dry else "")
+        try:
+            await self.change_presence(activity=discord.CustomActivity(name=text))
+        except discord.HTTPException as e:
+            print("Presence update failed:", e)
 
     def settings_line(self):
         mode = "simulated" if self.dry else "real trades"
@@ -356,10 +365,12 @@ class CarrotBot(discord.Client):
                 self.live = name
                 self.store.put("live_strategy", self.live)
                 reply = f"Live strategy set to **{self.live or 'off'}**."
+                await self.update_presence()
         elif sub == "dry" and arg in ("on", "off"):
             self.dry = arg == "on"
             self.store.put("dry_run", self.dry)
             reply = "Dry run **on**: live trades are simulated." if self.dry else "Dry run **off**: live trades are real."
+            await self.update_presence()
         elif sub == "paper" and arg in ("on", "off"):
             self.paper = arg == "on"
             self.store.put("paper_trading", self.paper)
