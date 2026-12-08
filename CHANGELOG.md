@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.4
+- New strategy `equal_rebalance`: like `equal_weight`, but checks once a day (first open-market tick) and re-evens the holdings when any stock is more than 10 percentage points off its equal share.
+
 ## v1.4.3
 - Internal improvements.
 

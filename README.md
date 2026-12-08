@@ -18,6 +18,7 @@ It sends the owner a DM for each trade, and on regime changes, policy rate chang
 | Name | Rules |
 |---|---|
 | `equal_weight` | Buys all six stocks once, as evenly as whole shares allow, then holds. |
+| `equal_rebalance` | Like `equal_weight`, but once a day re-evens the holdings if any stock is more than 10 percentage points off its equal share. Adds a previously skipped stock once it fits. |
 | `dip_buyer` | Buys any stock after a 12%+ one-tick drop; sells at +10% or after 18 open-market ticks (6 hours). Max 3 positions. |
 | `sus_cycle` | Buys SUS at 6 or below; sells one third at 40 and half the remainder at 48; exits if a recession starts while SUS is above 12. |
 | `regime_rotation` | Holds CRT + SUS in Expansion/Boom and HNK + FMR in Recession; trades only when the regime changes. |

@@ -12,6 +12,8 @@ own persisted state (st), and returns a list of orders:
 Sells are executed before buys, and buy fractions apply to the cash available after
 the sells. Paper portfolios start with START_CASH (default 1,000).
 """
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 class Strategy:
@@ -113,6 +115,24 @@ class DipBuyer(Strategy):
         return orders
 
 
+def equal_share_targets(prices: dict, budget: float) -> dict:
+    """Whole-share quantities that split `budget` as evenly as possible across the stocks.
+    A stock whose single share is far larger than an equal slice is left out."""
+    cost = {t: p * 1.01 for t, p in prices.items()}
+    allocation = budget / len(cost)
+    picks = sorted(t for t in cost if cost[t] <= allocation * 1.5) or sorted(cost, key=cost.get)[:1]
+    target = budget / len(picks)
+    qty, spent = {t: 0 for t in picks}, 0.0
+    while True:  # add one share at a time to the stock furthest below its target
+        options = [t for t in picks if spent + cost[t] <= budget and (qty[t] + 1) * cost[t] <= target * 1.25]
+        if not options:
+            break
+        t = min(options, key=lambda t: (qty[t] + 1) * cost[t])
+        qty[t] += 1
+        spent += cost[t]
+    return qty
+
+
 class EqualWeight(Strategy):
     name = "equal_weight"
     description = "buy all six stocks once, as evenly as whole shares allow, then hold"
@@ -120,22 +140,42 @@ class EqualWeight(Strategy):
     def decide(self, ctx, pf, st):
         if st.get("done") or not ctx.open or not ctx.prices:
             return []
-        budget = pf.cash * 0.995                      # small buffer for price movement
-        cost = {t: p * 1.01 for t, p in ctx.prices.items()}
-        allocation = budget / len(cost)
-        picks = sorted(t for t in cost if cost[t] <= allocation * 1.5) or sorted(cost, key=cost.get)[:1]
-        target = budget / len(picks)
-        qty, spent = {t: 0 for t in picks}, 0.0
-        while True:  # add one share at a time to the stock furthest below its target
-            options = [t for t in picks if spent + cost[t] <= budget and (qty[t] + 1) * cost[t] <= target * 1.25]
-            if not options:
-                break
-            t = min(options, key=lambda t: (qty[t] + 1) * cost[t])
-            qty[t] += 1
-            spent += cost[t]
+        qty = equal_share_targets(ctx.prices, pf.cash * 0.995)  # small buffer for price movement
         orders = [("buy_qty", t, q) for t, q in qty.items() if q]
         if orders:
             st["done"] = True
+        return orders
+
+
+class EqualRebalance(Strategy):
+    name = "equal_rebalance"
+    description = "equal_weight, but once a day re-evens the holdings if any stock is more than 10 points off its equal share"
+
+    DRIFT = 10.0  # percentage points away from the equal share that triggers a rebalance
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        today = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+        if st.get("day") == today:
+            return []
+        st["day"] = today
+        holdings = {t: q * ctx.prices[t] for t, q in pf.shares.items() if q and t in ctx.prices}
+        total = pf.cash + sum(holdings.values())
+        targets = equal_share_targets(ctx.prices, total * 0.98)  # leave room for fees on the trades
+        if holdings:
+            share = 100 / len(targets)
+            drift = max(abs(100 * holdings.get(t, 0) / total - (share if t in targets else 0))
+                        for t in set(targets) | set(holdings))
+            if drift <= self.DRIFT:
+                return []
+        orders = []
+        for t in sorted(set(targets) | set(pf.shares)):
+            diff = targets.get(t, 0) - pf.shares.get(t, 0)
+            if diff < 0:
+                orders.append(("sell", t, "all" if targets.get(t, 0) == 0 else -diff))
+            elif diff > 0:
+                orders.append(("buy_qty", t, diff))
         return orders
 
 
@@ -250,7 +290,7 @@ class VolatilityChaser(Strategy):
 
 
 ALL = {s.name: s for s in (
-    EqualWeight(), DipBuyer(), SusCycle(), RegimeRotation(), AmoCarry(),
+    EqualWeight(), EqualRebalance(), DipBuyer(), SusCycle(), RegimeRotation(), AmoCarry(),
     Momentum(), Reversal(), Trend3(), SusFlip(), VolatilityChaser(),
 )}
 USES_AMO = {"amo_carry"}
