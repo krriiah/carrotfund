@@ -1,47 +1,47 @@
 # Changelog
 
-## v1.5
+## v1.45
 - Internal improvements.
 
-## v1.49
+## v1.44
 - Help and documentation cleanup.
 
-## v1.48
+## v1.43
 - `!cb lb`: removed the explanatory line under the table.
 
-## v1.45
+## v1.42
 - Carroteh posts in channels other than the bot's own (e.g. #market-news) are saved to a new `news` table, for later analysis.
 
-## v1.44
+## v1.41
 - The "Emergency Meeting has ended" DM now includes AMO's current interest rate.
 
-## v1.43
+## v1.4
 - `!cb reset paper` starts every paper portfolio at the live wallet's current net worth, and `!cb lb` measures all returns (including LIVE) from that value.
 - `!cb status` shows settings and the market only; the strategy list is back in `!cb strats` (live one marked).
 
-## v1.42
+## v1.32
 - `!cb reset paper` shows every strategy at the starting balance immediately, instead of after the next tick.
 - `!cb lb` notes when paper trading is off.
 
-## v1.41
+## v1.31
 - Fee filter for `momentum`, `reversal`, `trend_3`, `sus_flip` and `volatility_chaser`: they only trade when the new position's signal beats the current one by more than `MIN_EDGE` (2 percentage points, about the round-trip fee). In a replay of past prices this cut their trade counts roughly in half.
 
-## v1.4
+## v1.3
 - Added five strategies that re-evaluate every tick: `momentum`, `reversal`, `trend_3`, `sus_flip`, `volatility_chaser`.
 - Removed `random_baseline` and `sus_cycle_carry` (10 strategies total). Their paper data is cleared automatically.
-- `!cb status` lists strategies in the same format as the command list, with the live one marked **(live)**.
+- Strategies are listed in the same format as the command list, with the live one marked **(live)**.
 
-## v1.31
+## v1.21
 - README: documented the version numbering scheme.
 
-## v1.3
-- The bot's Discord status shows its version and live strategy (e.g. `v1.3 · equal_weight`), with "(dry run)" when live trades are simulated. Updates when the strategy or dry run setting changes.
-
 ## v1.2
-- `!cb status` now shows all settings (live strategy, dry run, paper trading), every strategy with the live one marked, and market conditions. `!cb strats` is removed.
-- The bot reports its version from the `VERSION` file (e.g. `v1.2`) in `!cb status` and the startup DM.
+- The bot's Discord status shows its version and live strategy (e.g. `v1.2 · equal_weight`), with "(dry run)" when live trades are simulated. Updates when the strategy or dry run setting changes.
 
 ## v1.1
+- `!cb status` shows all settings (live strategy, dry run, paper trading), every strategy with the live one marked, and market conditions. `!cb strats` is removed.
+- The bot reports its version from the `VERSION` file in `!cb status` and the startup DM.
+
+## v1.01
 - README: removed the introductory paragraph.
 
 ## v1

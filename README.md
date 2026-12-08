@@ -104,7 +104,7 @@ The current version is in the `VERSION` file, and each release is described in [
 
 Version numbers:
 - **Feature changes** raise the version by 0.1: `v1.3` → `v1.4`.
-- **Very minor changes** (wording, documentation, small fixes) add a digit: `v1.3` → `v1.31` → `v1.32`.
+- **Very minor changes** (wording, documentation, small fixes) add a digit: `v1` → `v1.01`, `v1.4` → `v1.41` → `v1.42`.
 
 Every change updates `VERSION` and adds an entry to `CHANGELOG.md`.
 
