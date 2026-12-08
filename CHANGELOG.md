@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.5
+- Opportunity alerts also cover a stock you hold jumping 15%+ in one tick (a possible moment to take profit). Your holdings are looked up only when a jump happens.
+
 ## v1.49
 - Help and documentation cleanup.
 

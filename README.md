@@ -46,7 +46,7 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
 | `!cb dry on` / `!cb dry off` | **On:** live orders are simulated and sent to you by DM. **Off:** real trades |
 | `!cb paper on` / `!cb paper off` | Enable or disable paper simulation of the other strategies |
-| `!cb alerts on` / `!cb alerts off` | Opportunity alerts by DM: a stock drops 12%+ in one tick, or SUS is at 6 or below. Each alert repeats at most every 6 hours |
+| `!cb alerts on` / `!cb alerts off` | Opportunity alerts by DM: a stock drops 12%+ in one tick, SUS is at 6 or below, or a stock you hold jumps 15%+ in one tick (your holdings are checked with `>p <your username>` only when a jump happens). Each alert repeats at most every 6 hours |
 | `!cb reset paper` | Restart all paper portfolios at the live wallet's current value; leaderboard returns are measured from that value |
 | `!cb tick` | Run a tick immediately |
 | `!cb say <command>` | Send a Carroteh command and show the reply |

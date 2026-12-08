@@ -44,7 +44,7 @@ HELP = """**Commands**
 `!cb live <name>` / `!cb live off` — choose the live strategy
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
-`!cb alerts on` / `!cb alerts off` — DMs about big drops and SUS in its buy zone
+`!cb alerts on` / `!cb alerts off` — DMs about big drops, SUS in its buy zone, and big jumps in stocks you hold
 `!cb reset paper` — restart all paper portfolios at the live wallet's value
 `!cb tick` — run a tick now
 `!cb say <command>` — send a Carroteh command and show the reply
@@ -84,7 +84,7 @@ class CarrotBot(discord.Client):
         self.dry = self.store.get("dry_run", os.getenv("DRY_RUN", "1") == "1")
         self.paper = self.store.get("paper_trading", os.getenv("PAPER_TRADING", "1") == "1")
         self.alerts = self.store.get("alerts", True)
-        self.watch = self.store.get("watch")   # a player name whose holdings get spike alerts
+        self.owner_name = None   # owner's Discord username, used to look up their portfolio for spike alerts
         self.last_ctx = None
         self.version = "unknown"
 
@@ -113,6 +113,10 @@ class CarrotBot(discord.Client):
 
     async def on_ready(self):
         self.channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
+        try:
+            self.owner_name = (self.get_user(OWNER_ID) or await self.fetch_user(OWNER_ID)).name
+        except discord.HTTPException:
+            self.owner_name = None
         self.version = read_version()
         print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
         await self.update_presence()
@@ -207,8 +211,8 @@ class CarrotBot(discord.Client):
         if self.alerts:
             found = alerts.find(ctx)
             jumped = alerts.spikes(ctx)
-            if jumped and self.watch:   # only look up the watched portfolio when something spiked
-                p = P.parse_portfolio(await self.ask(f"{CMD_PORTFOLIO} {self.watch}"))
+            if jumped and self.owner_name:   # only look up the owner's portfolio when something spiked
+                p = P.parse_portfolio(await self.ask(f"{CMD_PORTFOLIO} {self.owner_name}"))
                 if p:
                     found += alerts.spike_alerts(ctx, jumped, p["shares"])
             for message in alerts.due(self.store, found):
@@ -412,11 +416,6 @@ class CarrotBot(discord.Client):
             self.alerts = arg == "on"
             self.store.put("alerts", self.alerts)
             reply = f"Opportunity alerts **{arg}**."
-        elif sub == "watch" and arg:
-            self.watch = None if arg == "off" else arg
-            self.store.put("watch", self.watch)
-            reply = (f"Spike alerts on for **{self.watch}**'s holdings (checked with `{CMD_PORTFOLIO} {self.watch}` when a stock jumps {alerts.BIG_SPIKE:g}%+)."
-                     if self.watch else "Spike alerts off.")
         elif sub == "reset" and arg == "paper":
             live = None
             try:

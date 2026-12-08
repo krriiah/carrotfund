@@ -32,7 +32,7 @@ def spikes(ctx) -> dict:
 
 
 def spike_alerts(ctx, jumped: dict, holdings: dict) -> list[tuple[str, str]]:
-    """Spike alerts for stocks the watched player holds."""
+    """Spike alerts for stocks the owner holds."""
     return [(f"spike:{t}", f"📈 **{t}** jumped {m:+.1f}% this tick (now {ctx.prices.get(t, 0):,.2f}). "
                            f"You hold {holdings[t]:,} shares; past spikes have often faded, so this may be a moment to take profit.")
             for t, m in sorted(jumped.items(), key=lambda kv: -kv[1]) if holdings.get(t)]
