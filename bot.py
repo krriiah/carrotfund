@@ -82,7 +82,6 @@ class CarrotBot(discord.Client):
         self.live = resolve(self.store.get("live_strategy", os.getenv("LIVE_STRATEGY", "equal_weight")))
         self.dry = self.store.get("dry_run", os.getenv("DRY_RUN", "1") == "1")
         self.paper = self.store.get("paper_trading", os.getenv("PAPER_TRADING", "1") == "1")
-        self.owner_name = None   # owner's Discord username, used to look up their portfolio for spike alerts
         self.last_ctx = None
         self.version = "unknown"
 
@@ -111,10 +110,6 @@ class CarrotBot(discord.Client):
 
     async def on_ready(self):
         self.channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
-        try:
-            self.owner_name = (self.get_user(OWNER_ID) or await self.fetch_user(OWNER_ID)).name
-        except discord.HTTPException:
-            self.owner_name = None
         self.version = read_version()
         print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
         await self.update_presence()
@@ -207,13 +202,7 @@ class CarrotBot(discord.Client):
             await self.dm(f"AMO: Emergency Meeting has ended. Holding AMO earns {amo['rate']:.2f}%/day again.")
             self.store.put("amo_status", "clear")
         # opportunity alerts (always on)
-        found = alerts.find(ctx)
-        jumped = alerts.spikes(ctx)
-        if jumped and self.owner_name:   # only look up the owner's portfolio when something spiked
-            p = P.parse_portfolio(await self.ask(f"{CMD_PORTFOLIO} {self.owner_name}"))
-            if p:
-                found += alerts.spike_alerts(ctx, jumped, p["shares"])
-        for message in alerts.due(self.store, found):
+        for message in alerts.due(self.store, alerts.find(ctx)):
             await self.dm(message)
 
         if self.paper:
