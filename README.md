@@ -11,7 +11,7 @@ On every market tick (:00, :20 and :40, plus a short delay), the bot:
 
 Give the bot **View Channel** and **Read Message History** in #market-news: Emergency Meeting warnings posted there make it sell AMO immediately instead of at the next tick.
 
-It sends the owner a DM for each trade, and on regime changes, policy rate changes, AMO Emergency Meetings, opportunity alerts and errors.
+It sends the owner a DM for each trade, and on regime changes, policy rate changes, AMO Emergency Meetings and errors.
 
 ## Strategies
 
@@ -46,7 +46,6 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
 | `!cb dry on` / `!cb dry off` | **On:** live orders are simulated and sent to you by DM. **Off:** real trades |
 | `!cb paper on` / `!cb paper off` | Enable or disable paper simulation of the other strategies |
-| `!cb alerts on` / `!cb alerts off` | Opportunity alerts by DM: a stock drops 12%+ in one tick, SUS is at 6 or below, or a stock you hold jumps 15%+ in one tick (your holdings are checked with `>p <your username>` only when a jump happens). Each alert repeats at most every 6 hours |
 | `!cb reset paper` | Restart all paper portfolios at the live wallet's current value; leaderboard returns are measured from that value |
 | `!cb tick` | Run a tick immediately |
 | `!cb say <command>` | Send a Carroteh command and show the reply |
@@ -125,7 +124,6 @@ Every change updates `VERSION` and adds an entry to `CHANGELOG.md`.
 | `engine.py` | Paper portfolios, fees, currency interest |
 | `parsers.py` | Parsing of Carroteh replies |
 | `store.py` | SQLite storage |
-| `alerts.py` | Opportunity alert conditions and thresholds |
 | `test_parsers.py` | Parser tests against recorded Carroteh output |
 | `setup.sh` | Server installation and service setup |
 | `VERSION`, `CHANGELOG.md` | Current version and release notes |
