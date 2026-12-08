@@ -20,13 +20,13 @@ It sends the owner a DM for each trade, and on regime changes, policy rate chang
 | `sus_cycle` | Buys SUS at 6 or below; sells one third at 40 and half the remainder at 48; exits if a recession starts while SUS is above 12. |
 | `regime_rotation` | Holds CRT + SUS in Expansion/Boom and HNK + FMR in Recession; trades only when the regime changes. |
 | `amo_carry` | Holds AMO for its daily interest; sells it all at the first Emergency Meeting warning. |
-| `momentum` | All-in on this tick's biggest gainer; switches whenever the leader changes. |
-| `reversal` | All-in on this tick's biggest loser, betting on a bounce; switches whenever it changes. |
-| `trend_3` | All-in on the best performer over the last 3 ticks. |
-| `sus_flip` | Holds SUS after an up tick and cash after a down tick. |
-| `volatility_chaser` | Splits cash between the two biggest movers this tick, up or down. |
+| `momentum` | All-in on this tick's biggest gainer; switches only when the new leader beats the current holding by more than the fee edge. |
+| `reversal` | All-in on this tick's biggest loser, betting on a bounce; switches only when the new drop is bigger by more than the fee edge. |
+| `trend_3` | All-in on the best performer over the last 3 ticks; switches only when the new leader is ahead by more than the fee edge. |
+| `sus_flip` | Buys SUS after an up tick larger than the fee edge; sells after a down tick larger than the fee edge. |
+| `volatility_chaser` | Splits cash between the two biggest movers, up or down; swaps a holding only when a new mover is bigger by more than the fee edge. |
 
-The last five re-evaluate every tick. Each switch costs about 2% in fees (1% to sell, 1% to buy), so they need large moves to come out ahead.
+The last five re-evaluate every tick but only trade when the signal beats the current position by more than the **fee edge**: `MIN_EDGE = 2.0` percentage points in `strategies.py`, roughly the 1% fee to sell plus 1% to buy. This filters out trades that fees would mostly consume; it does not guarantee a trade is profitable. Raise `MIN_EDGE` for fewer, stronger trades.
 
 **Trading assumptions:**
 - **Fees:** stock trades cost 1% each way, and currency trades 0.5% each way.

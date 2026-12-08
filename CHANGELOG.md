@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.5
+- Fee filter for `momentum`, `reversal`, `trend_3`, `sus_flip` and `volatility_chaser`: they only trade when the new position's signal beats the current one by more than `MIN_EDGE` (2 percentage points, about the round-trip fee). In a replay of past prices this cut their trade counts roughly in half.
+
 ## v1.4
 - Added five strategies that re-evaluate every tick: `momentum`, `reversal`, `trend_3`, `sus_flip`, `volatility_chaser`.
 - Removed `random_baseline` and `sus_cycle_carry` (10 strategies total). Their paper data is cleared automatically.

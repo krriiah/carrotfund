@@ -139,6 +139,11 @@ class EqualWeight(Strategy):
         return orders
 
 
+# A new position must beat the current one by this many percentage points before the bot trades:
+# about 1% fee to sell plus 1% to buy. Raise it for fewer, stronger trades; lower it for more.
+MIN_EDGE = 2.0
+
+
 def hold_only(pf, targets, budget_frac=0.99):
     """Orders that leave the portfolio holding exactly `targets` (equal split of cash for new ones).
     Positions already held in a target are kept as they are, to avoid paying fees to rebalance."""
@@ -149,29 +154,45 @@ def hold_only(pf, targets, budget_frac=0.99):
     return orders
 
 
+def switch_if_worth_it(pf, scores, min_edge=MIN_EDGE):
+    """Hold the single highest-scoring stock, but only trade when its score beats the current
+    holding's (or 0 when in cash) by more than min_edge."""
+    if not scores:
+        return []
+    best = max(scores, key=scores.get)
+    held = [t for t, q in pf.shares.items() if q]
+    current = held[0] if held else None
+    if best == current:
+        return []
+    current_score = scores.get(current, 0.0) if current else 0.0
+    if scores[best] - current_score <= min_edge:
+        return []
+    return hold_only(pf, [best])
+
+
 class Momentum(Strategy):
     name = "momentum"
-    description = "all-in on this tick's biggest gainer; switches whenever the leader changes"
+    description = "all-in on this tick's biggest gainer; switches only when the new leader beats the current holding by more than the ~2% fee"
 
     def decide(self, ctx, pf, st):
-        if not ctx.open or not ctx.now:
+        if not ctx.open:
             return []
-        return hold_only(pf, [max(ctx.now, key=ctx.now.get)])
+        return switch_if_worth_it(pf, dict(ctx.now))
 
 
 class Reversal(Strategy):
     name = "reversal"
-    description = "all-in on this tick's biggest loser, betting on a bounce; switches every time it changes"
+    description = "all-in on this tick's biggest loser, betting on a bounce; switches only when the new drop beats the current one by more than the ~2% fee"
 
     def decide(self, ctx, pf, st):
-        if not ctx.open or not ctx.now:
+        if not ctx.open:
             return []
-        return hold_only(pf, [min(ctx.now, key=ctx.now.get)])
+        return switch_if_worth_it(pf, {t: -v for t, v in ctx.now.items()})
 
 
 class Trend3(Strategy):
     name = "trend_3"
-    description = "all-in on the best performer over the last 3 ticks"
+    description = "all-in on the best performer over the last 3 ticks; switches only when the new leader is ahead by more than the ~2% fee"
 
     LOOKBACK = 3
 
@@ -184,34 +205,48 @@ class Trend3(Strategy):
         if len(hist) <= self.LOOKBACK:
             return []
         old = hist[0]
-        returns = {t: p / old[t] - 1 for t, p in ctx.prices.items() if old.get(t)}
-        return hold_only(pf, [max(returns, key=returns.get)]) if returns else []
+        returns = {t: 100 * (p / old[t] - 1) for t, p in ctx.prices.items() if old.get(t)}
+        return switch_if_worth_it(pf, returns)
 
 
 class SusFlip(Strategy):
     name = "sus_flip"
-    description = "hold SUS after an up tick, cash after a down tick"
+    description = "buy SUS after an up tick of more than 2%, sell after a down tick of more than 2%"
 
     def decide(self, ctx, pf, st):
         move = ctx.now.get("SUS")
         if not ctx.open or move is None:
             return []
-        if move > 0:
+        holding = bool(pf.shares.get("SUS"))
+        if not holding and move > MIN_EDGE:
             return hold_only(pf, ["SUS"])
-        if move < 0 and pf.shares.get("SUS"):
+        if holding and move < -MIN_EDGE:
             return [("sell", "SUS", "all")]
         return []
 
 
 class VolatilityChaser(Strategy):
     name = "volatility_chaser"
-    description = "splits cash between the two biggest movers this tick, up or down"
+    description = "splits cash between the two biggest movers, up or down; swaps a holding only when a new mover is bigger by more than the ~2% fee"
+
+    SLOTS = 2
 
     def decide(self, ctx, pf, st):
-        if not ctx.open or len(ctx.now) < 2:
+        if not ctx.open or not ctx.now:
             return []
-        top = sorted(ctx.now, key=lambda t: abs(ctx.now[t]), reverse=True)[:2]
-        return hold_only(pf, top)
+        size = {t: abs(v) for t, v in ctx.now.items()}
+        keep = [t for t, q in pf.shares.items() if q]
+        for cand in sorted(size, key=size.get, reverse=True)[:self.SLOTS]:
+            if cand in keep:
+                continue
+            if len(keep) < self.SLOTS:
+                if size[cand] > MIN_EDGE:
+                    keep.append(cand)
+            else:
+                weakest = min(keep, key=lambda t: size.get(t, 0.0))
+                if size[cand] - size.get(weakest, 0.0) > MIN_EDGE:
+                    keep[keep.index(weakest)] = cand
+        return hold_only(pf, keep)
 
 
 ALL = {s.name: s for s in (
