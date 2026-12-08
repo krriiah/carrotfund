@@ -94,7 +94,7 @@ class CarrotBot(discord.Client):
 
     async def on_ready(self):
         self.channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
-        code, ver = await run_cmd("git", "rev-parse", "--short", "HEAD")
+        code, ver = await run_cmd("git", "describe", "--tags", "--always")
         self.version = ver if code == 0 else "unknown"
         print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
         await self.dm(f"Online · version `{self.version}` · {self.settings_line()}")
@@ -364,7 +364,7 @@ class CarrotBot(discord.Client):
             self.store.db.commit()
             reply = f"Paper portfolios reset to {START_CASH:,.0f}. The live wallet and market data are unchanged."
         elif sub == "update":
-            code, out = await run_cmd("git", "pull", "--ff-only")
+            code, out = await run_cmd("git", "pull", "--ff-only", "--tags")
             if code != 0:
                 reply = f"❌ Update failed:\n```\n{out[-1500:]}\n```"
             elif "Already up to date" in out:

@@ -90,6 +90,10 @@ bash carrot-bot/setup.sh     # installs and starts the service
 
 **Running locally:** `start.command` (macOS) and `start.bat` (Windows) set up a virtual environment and run the bot without a server.
 
+## Versioning
+
+Releases are tagged `v1`, `v1.1`, `v1.2`, … and listed in [CHANGELOG.md](CHANGELOG.md). `!cb status` and the startup DM show the running version.
+
 ## Limitations
 
 - **No buttons.** Bots cannot press Carroteh's buttons, so Treasury subscriptions, savings locks and deposits are not available.
