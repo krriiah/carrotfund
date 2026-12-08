@@ -15,13 +15,18 @@ It sends the owner a DM for each trade, and on regime changes, policy rate chang
 
 | Name | Rules |
 |---|---|
-| `equal_weight` | Buys all six stocks once, as evenly as whole shares allow, then holds. A stock whose single share is far larger than an equal allocation is skipped. |
-| `dip_buyer` | Buys any stock that falls 12% or more in one tick. Sells at +10% or after 18 open-market ticks (6 hours). Holds at most 3 positions. |
-| `sus_cycle` | Buys SUS at or below 6. Sells one third at 40 and half the remainder at 48. Exits fully if a recession begins while SUS is above 12. |
-| `regime_rotation` | Holds CRT and SUS during Expansion or Boom, and HNK and FMR during Recession. Trades only on regime changes. |
-| `amo_carry` | Holds AMO to earn its daily interest. Sells all AMO at the first Emergency Meeting warning. |
-| `sus_cycle_carry` | `sus_cycle`, with uninvested cash held in AMO between Emergency Meetings. |
-| `random_baseline` | Places one random trade with 10% probability each tick. Used as a control. |
+| `equal_weight` | Buys all six stocks once, as evenly as whole shares allow, then holds. |
+| `dip_buyer` | Buys any stock after a 12%+ one-tick drop; sells at +10% or after 18 open-market ticks (6 hours). Max 3 positions. |
+| `sus_cycle` | Buys SUS at 6 or below; sells one third at 40 and half the remainder at 48; exits if a recession starts while SUS is above 12. |
+| `regime_rotation` | Holds CRT + SUS in Expansion/Boom and HNK + FMR in Recession; trades only when the regime changes. |
+| `amo_carry` | Holds AMO for its daily interest; sells it all at the first Emergency Meeting warning. |
+| `momentum` | All-in on this tick's biggest gainer; switches whenever the leader changes. |
+| `reversal` | All-in on this tick's biggest loser, betting on a bounce; switches whenever it changes. |
+| `trend_3` | All-in on the best performer over the last 3 ticks. |
+| `sus_flip` | Holds SUS after an up tick and cash after a down tick. |
+| `volatility_chaser` | Splits cash between the two biggest movers this tick, up or down. |
+
+The last five re-evaluate every tick. Each switch costs about 2% in fees (1% to sell, 1% to buy), so they need large moves to come out ahead.
 
 **Trading assumptions:**
 - **Fees:** stock trades cost 1% each way, and currency trades 0.5% each way.

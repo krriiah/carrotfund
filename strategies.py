@@ -12,7 +12,6 @@ own persisted state (st), and returns a list of orders:
 Sells are executed before buys, and buy fractions apply to the cash available after
 the sells. Paper portfolios start with START_CASH (default 1,000).
 """
-import random
 
 
 class Strategy:
@@ -25,8 +24,7 @@ class Strategy:
 
 class AmoCarry(Strategy):
     name = "amo_carry"
-    description = ("Hold AMO to earn its daily interest while no Emergency Meeting is in session; "
-                   "sell all AMO at the first meeting warning.")
+    description = "hold AMO for its daily interest; sell it all at the first Emergency Meeting warning"
 
     MIN_RATE = 1.5  # %/day; below this the interest doesn't cover the 1% round-trip spread
 
@@ -44,8 +42,7 @@ class AmoCarry(Strategy):
 
 class SusCycle(Strategy):
     name = "sus_cycle"
-    description = ("Buy SUS at or below 6; sell one third at 40 and half the remainder at 48; "
-                   "exit fully if a recession begins while SUS is above 12.")
+    description = "buy SUS at 6 or below; sell in steps at 40 and 48; exit if a recession starts"
 
     BUY_AT, CRASH_EXIT_ABOVE = 6.0, 12.0
     TIERS = ((40.0, 1 / 3), (48.0, 0.5))
@@ -74,7 +71,7 @@ class SusCycle(Strategy):
 
 class RegimeRotation(Strategy):
     name = "regime_rotation"
-    description = "Hold CRT and SUS during Expansion or Boom, HNK and FMR during Recession. Trades only on regime changes."
+    description = "CRT + SUS in Expansion/Boom, HNK + FMR in Recession; trades only when the regime changes"
 
     def decide(self, ctx, pf, st):
         if not ctx.open or not ctx.regime or st.get("regime") == ctx.regime:
@@ -90,8 +87,7 @@ class RegimeRotation(Strategy):
 
 class DipBuyer(Strategy):
     name = "dip_buyer"
-    description = ("Buy any stock that falls 12% or more in a single tick; sell at +10% "
-                   "or after 18 open-market ticks (6 hours). Up to 3 positions.")
+    description = "buy any stock after a 12%+ one-tick drop; sell at +10% or after 6 hours (max 3 positions)"
 
     DROP, TAKE_PROFIT, MAX_TICKS, MAX_POS = -12.0, 1.10, 18, 3
 
@@ -119,8 +115,7 @@ class DipBuyer(Strategy):
 
 class EqualWeight(Strategy):
     name = "equal_weight"
-    description = ("Buy all six stocks once, as evenly as whole shares allow, and hold. "
-                   "A stock whose single share far exceeds an equal allocation is skipped.")
+    description = "buy all six stocks once, as evenly as whole shares allow, then hold"
 
     def decide(self, ctx, pf, st):
         if st.get("done") or not ctx.open or not ctx.prices:
@@ -144,36 +139,86 @@ class EqualWeight(Strategy):
         return orders
 
 
-class RandomBaseline(Strategy):
-    name = "random_baseline"
-    description = "Each tick, a 10% chance of one random buy or sell. A control for comparing the other strategies."
+def hold_only(pf, targets, budget_frac=0.99):
+    """Orders that leave the portfolio holding exactly `targets` (equal split of cash for new ones).
+    Positions already held in a target are kept as they are, to avoid paying fees to rebalance."""
+    orders = [("sell", t, "all") for t, q in pf.shares.items() if q and t not in targets]
+    missing = [t for t in targets if not pf.shares.get(t)]
+    for i, t in enumerate(missing):
+        orders.append(("buy", t, budget_frac / (len(missing) - i)))
+    return orders
+
+
+class Momentum(Strategy):
+    name = "momentum"
+    description = "all-in on this tick's biggest gainer; switches whenever the leader changes"
 
     def decide(self, ctx, pf, st):
-        if not ctx.open or random.random() > 0.10 or not ctx.prices:
+        if not ctx.open or not ctx.now:
             return []
-        held = [t for t, q in pf.shares.items() if q]
-        if held and random.random() < 0.5:
-            return [("sell", random.choice(held), "all")]
-        return [("buy", random.choice(sorted(ctx.prices)), 0.25)]
+        return hold_only(pf, [max(ctx.now, key=ctx.now.get)])
 
 
-class SusCycleCarry(Strategy):
-    name = "sus_cycle_carry"
-    description = "sus_cycle for SUS, with uninvested cash held in AMO (amo_carry rules) between Emergency Meetings."
+class Reversal(Strategy):
+    name = "reversal"
+    description = "all-in on this tick's biggest loser, betting on a bounce; switches every time it changes"
 
     def decide(self, ctx, pf, st):
-        sus_orders = SusCycle().decide(ctx, pf, st.setdefault("sus", {}))
-        wants_sus = any(o[0] == "buy" for o in sus_orders)
-        if wants_sus and pf.fx.get("AMO", 0) > 0:
-            return [("fxsell", "AMO", "all")] + sus_orders
-        return sus_orders + AmoCarry().decide(ctx, pf, {})
+        if not ctx.open or not ctx.now:
+            return []
+        return hold_only(pf, [min(ctx.now, key=ctx.now.get)])
+
+
+class Trend3(Strategy):
+    name = "trend_3"
+    description = "all-in on the best performer over the last 3 ticks"
+
+    LOOKBACK = 3
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        hist = st.setdefault("hist", [])
+        hist.append(ctx.prices)
+        del hist[:-(self.LOOKBACK + 1)]
+        if len(hist) <= self.LOOKBACK:
+            return []
+        old = hist[0]
+        returns = {t: p / old[t] - 1 for t, p in ctx.prices.items() if old.get(t)}
+        return hold_only(pf, [max(returns, key=returns.get)]) if returns else []
+
+
+class SusFlip(Strategy):
+    name = "sus_flip"
+    description = "hold SUS after an up tick, cash after a down tick"
+
+    def decide(self, ctx, pf, st):
+        move = ctx.now.get("SUS")
+        if not ctx.open or move is None:
+            return []
+        if move > 0:
+            return hold_only(pf, ["SUS"])
+        if move < 0 and pf.shares.get("SUS"):
+            return [("sell", "SUS", "all")]
+        return []
+
+
+class VolatilityChaser(Strategy):
+    name = "volatility_chaser"
+    description = "splits cash between the two biggest movers this tick, up or down"
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or len(ctx.now) < 2:
+            return []
+        top = sorted(ctx.now, key=lambda t: abs(ctx.now[t]), reverse=True)[:2]
+        return hold_only(pf, top)
 
 
 ALL = {s.name: s for s in (
-    EqualWeight(), DipBuyer(), SusCycle(), RegimeRotation(),
-    AmoCarry(), SusCycleCarry(), RandomBaseline(),
+    EqualWeight(), DipBuyer(), SusCycle(), RegimeRotation(), AmoCarry(),
+    Momentum(), Reversal(), Trend3(), SusFlip(), VolatilityChaser(),
 )}
-USES_AMO = {"amo_carry", "sus_cycle_carry"}
+USES_AMO = {"amo_carry"}
 
 # Earlier names, so saved settings and data carry over after renaming.
 LEGACY_NAMES = {
@@ -182,8 +227,6 @@ LEGACY_NAMES = {
     "sussy_baka": "sus_cycle",
     "vibe_shift": "regime_rotation",
     "emergency_meeting": "amo_carry",
-    "galaxy_brain": "sus_cycle_carry",
-    "dartboard_monkey": "random_baseline",
 }
 
 

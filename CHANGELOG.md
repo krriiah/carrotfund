@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4
+- Added five strategies that re-evaluate every tick: `momentum`, `reversal`, `trend_3`, `sus_flip`, `volatility_chaser`.
+- Removed `random_baseline` and `sus_cycle_carry` (10 strategies total). Their paper data is cleared automatically.
+- `!cb status` lists strategies in the same format as the command list, with the live one marked **(live)**.
+
 ## v1.31
 - README: documented the version numbering scheme.
 

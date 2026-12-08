@@ -91,6 +91,12 @@ class CarrotBot(discord.Client):
                 db.execute("UPDATE OR IGNORE state SET key = ? WHERE key = ?", (prefix + new, prefix + old))
             db.execute("UPDATE equity SET strategy = ? WHERE strategy = ?", (new, old))
             db.execute("UPDATE trades SET strategy = ? WHERE strategy = ?", (new, old))
+        # drop paper data for strategies that no longer exist
+        for (key,) in db.execute("SELECT key FROM state WHERE key LIKE 'paper:%' OR key LIKE 'paper_state:%'").fetchall():
+            if key.split(":", 1)[1] not in ALL:
+                db.execute("DELETE FROM state WHERE key = ?", (key,))
+        known = tuple(ALL) + ("LIVE",)
+        db.execute(f"DELETE FROM equity WHERE strategy NOT IN ({','.join('?' * len(known))})", known)
         db.commit()
         saved = self.store.get("live_strategy")
         if saved in LEGACY_NAMES:
@@ -350,12 +356,13 @@ class CarrotBot(discord.Client):
             c = self.last_ctx
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
                       f"AMO {str(c.fx.get('AMO', {}).get('status', 'n/a')).replace('_', ' ')}") if c else "no tick yet"
-            strategies = "\n".join(f"{'→' if n == self.live else '•'} `{n}` — {s.description}" for n, s in ALL.items())
+            strategies = "\n".join(f"`{n}` — {s.description}" + (" **(live)**" if n == self.live else "")
+                                   for n, s in ALL.items())
             reply = (f"**Settings** · {self.version}\n"
                      f"Live strategy: **{self.live or 'off'}**\n"
                      f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
                      f"Paper trading: **{'on' if self.paper else 'off'}**\n\n"
-                     f"**Strategies** (→ = live)\n{strategies}\n\n"
+                     f"**Strategies**\n{strategies}\n\n"
                      f"**Market:** {market}")
         elif sub == "live" and arg:
             name = resolve(arg)
