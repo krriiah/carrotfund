@@ -45,6 +45,7 @@ HELP = """**Commands**
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
 `!cb alerts on` / `!cb alerts off` — DMs about big drops and SUS in its buy zone
+`!cb watch <name>` / `!cb watch off` — spike alerts for stocks that player holds
 `!cb reset paper` — restart all paper portfolios at the live wallet's value
 `!cb tick` — run a tick now
 `!cb say <command>` — send a Carroteh command and show the reply
@@ -84,6 +85,7 @@ class CarrotBot(discord.Client):
         self.dry = self.store.get("dry_run", os.getenv("DRY_RUN", "1") == "1")
         self.paper = self.store.get("paper_trading", os.getenv("PAPER_TRADING", "1") == "1")
         self.alerts = self.store.get("alerts", True)
+        self.watch = self.store.get("watch")   # a player name whose holdings get spike alerts
         self.last_ctx = None
         self.version = "unknown"
 
@@ -204,7 +206,13 @@ class CarrotBot(discord.Client):
             await self.dm(f"AMO: Emergency Meeting has ended. Holding AMO earns {amo['rate']:.2f}%/day again.")
             self.store.put("amo_status", "clear")
         if self.alerts:
-            for message in alerts.due(self.store, alerts.find(ctx)):
+            found = alerts.find(ctx)
+            jumped = alerts.spikes(ctx)
+            if jumped and self.watch:   # only look up the watched portfolio when something spiked
+                p = P.parse_portfolio(await self.ask(f"{CMD_PORTFOLIO} {self.watch}"))
+                if p:
+                    found += alerts.spike_alerts(ctx, jumped, p["shares"])
+            for message in alerts.due(self.store, found):
                 await self.dm(message)
 
         if self.paper:
@@ -378,7 +386,8 @@ class CarrotBot(discord.Client):
                      f"Live strategy: **{self.live or 'off'}**\n"
                      f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
                      f"Paper trading: **{'on' if self.paper else 'off'}**\n"
-                     f"Opportunity alerts: **{'on' if self.alerts else 'off'}**\n\n"
+                     f"Opportunity alerts: **{'on' if self.alerts else 'off'}**"
+                     f" · spike alerts for: **{self.watch or 'nobody'}**\n\n"
                      f"**Market:** {market}")
         elif sub == "strats":
             reply = "**Strategies**\n" + "\n".join(
@@ -406,6 +415,11 @@ class CarrotBot(discord.Client):
             self.alerts = arg == "on"
             self.store.put("alerts", self.alerts)
             reply = f"Opportunity alerts **{arg}**."
+        elif sub == "watch" and arg:
+            self.watch = None if arg == "off" else arg
+            self.store.put("watch", self.watch)
+            reply = (f"Spike alerts on for **{self.watch}**'s holdings (checked with `{CMD_PORTFOLIO} {self.watch}` when a stock jumps {alerts.BIG_SPIKE:g}%+)."
+                     if self.watch else "Spike alerts off.")
         elif sub == "reset" and arg == "paper":
             live = None
             try:

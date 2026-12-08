@@ -7,6 +7,7 @@ import time
 
 COOLDOWN_HOURS = 6
 BIG_DROP = -12.0      # % in one tick: the dip_buyer trigger
+BIG_SPIKE = 15.0      # % in one tick: past spikes have tended to fade
 SUS_BUY_ZONE = 6.0    # SUS at or below this: the sus_cycle buy zone
 
 
@@ -23,6 +24,18 @@ def find(ctx) -> list[tuple[str, str]]:
             found.append(("sus_zone", f"🟢 **SUS** is at {sus:,.2f}, in the buy zone (≤ {SUS_BUY_ZONE:g}). "
                                       "SUS has previously recovered from this level during expansions."))
     return found
+
+
+def spikes(ctx) -> dict:
+    """Stocks that jumped BIG_SPIKE% or more this tick."""
+    return {t: m for t, m in ctx.now.items() if m >= BIG_SPIKE} if ctx.open else {}
+
+
+def spike_alerts(ctx, jumped: dict, holdings: dict) -> list[tuple[str, str]]:
+    """Spike alerts for stocks the watched player holds."""
+    return [(f"spike:{t}", f"📈 **{t}** jumped {m:+.1f}% this tick (now {ctx.prices.get(t, 0):,.2f}). "
+                           f"You hold {holdings[t]:,} shares; past spikes have often faded, so this may be a moment to take profit.")
+            for t, m in sorted(jumped.items(), key=lambda kv: -kv[1]) if holdings.get(t)]
 
 
 def due(store, alerts) -> list[str]:

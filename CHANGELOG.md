@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.47
+- Spike alerts for a watched player's holdings: `!cb watch <name>` makes the bot check `>p <name>` when a stock jumps 15%+ in one tick, and DM if that player holds it. `!cb watch off` disables it.
+
 ## v1.46
 - Removed the price-spike alert: it only helps when you already hold the stock, which the bot can't see.
 
