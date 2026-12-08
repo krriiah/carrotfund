@@ -318,7 +318,10 @@ class CarrotBot(discord.Client):
     # ---------- Events between ticks ----------
     async def on_message(self, msg: discord.Message):
         if msg.author.id == CARROTEH_ID:
-            warning = P.amo_warning(P.message_text(msg))
+            text = P.message_text(msg)
+            if msg.channel.id != CHANNEL_ID:   # announcements, e.g. #market-news
+                self.store.news(getattr(msg.channel, "name", str(msg.channel.id)), text)
+            warning = P.amo_warning(text)
             if warning:
                 await self.on_amo_warning(warning)
         elif msg.author.id == OWNER_ID and msg.content.startswith("!cb"):

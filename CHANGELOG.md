@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.45
+- Carroteh posts in channels other than the bot's own (e.g. #market-news) are saved to a new `news` table, for later analysis.
+
 ## v1.44
 - Opportunity alerts by DM: a stock drops 12%+ or jumps 15%+ in one tick, or SUS is at 6 or below. Each alert repeats at most every 6 hours. Toggle with `!cb alerts on|off`; shown in `!cb status`.
 - The "Emergency Meeting has ended" DM now includes AMO's current interest rate.

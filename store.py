@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS ticks  (ts REAL, regime TEXT, inflation REAL, policy 
 CREATE TABLE IF NOT EXISTS prices (ts REAL, ticker TEXT, price REAL, now_pct REAL);
 CREATE TABLE IF NOT EXISTS fx     (ts REAL, ccy TEXT, price REAL, rate REAL, status TEXT);
 CREATE TABLE IF NOT EXISTS raw    (ts REAL, cmd TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS news   (ts REAL, channel TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS trades (ts REAL, mode TEXT, strategy TEXT, action TEXT, reply TEXT);
 CREATE TABLE IF NOT EXISTS equity (ts REAL, strategy TEXT, value REAL);
 CREATE TABLE IF NOT EXISTS state  (key TEXT PRIMARY KEY, value TEXT);
@@ -22,6 +23,9 @@ class Store:
     def _w(self, sql, rows):
         self.db.executemany(sql, rows)
         self.db.commit()
+
+    def news(self, channel, text):
+        self._w("INSERT INTO news VALUES (?,?,?)", [(time.time(), channel, text)])
 
     def raw(self, cmd, text):
         self._w("INSERT INTO raw VALUES (?,?,?)", [(time.time(), cmd, text)])

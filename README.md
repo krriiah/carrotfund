@@ -5,9 +5,11 @@
 On every market tick (:00, :20 and :40, plus a short delay), the bot:
 
 1. **Reads the market:** sends `>m`, `>fx` and `>p` in its channel and parses Carroteh's replies.
-2. **Logs data:** stores prices, per-tick moves, regime, inflation, the policy rate and AMO status in a local SQLite database (`carrot.db`).
+2. **Logs data:** stores prices, per-tick moves, regime, inflation, the policy rate and AMO status in a local SQLite database (`carrot.db`). Carroteh posts in other channels the bot can read, such as #market-news, are saved to a `news` table.
 3. **Trades:** runs one **live strategy** against the bot's own wallet.
 4. **Simulates (optional):** runs every other strategy on a paper portfolio for comparison.
+
+Give the bot **View Channel** and **Read Message History** in #market-news: Emergency Meeting warnings posted there make it sell AMO immediately instead of at the next tick.
 
 It sends the owner a DM for each trade, and on regime changes, policy rate changes, AMO Emergency Meetings, opportunity alerts and errors.
 
