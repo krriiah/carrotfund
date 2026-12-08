@@ -374,10 +374,9 @@ class CarrotBot(discord.Client):
             rows.sort(key=lambda r: -r[1])
             base = self.baseline
             lines = [f"{'→ ' if s == self.live else '  '}{s:<18}{v:>10,.0f}  {100 * (v / base - 1):+7.1f}%" for s, v in rows]
-            reply = (f"```\n  {'strategy':<18}{'value':>10}  {'return':>7}\n" + "\n".join(lines)
-                     + f"\n```Returns are measured from {base:,.2f}, the starting value at the last reset. LIVE is the bot's real wallet.")
+            reply = f"```\n  {'strategy':<18}{'value':>10}  {'return':>7}\n" + "\n".join(lines) + "\n```"
             if not self.paper:
-                reply += " Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
+                reply += "Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
         elif sub == "status":
             c = self.last_ctx
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "

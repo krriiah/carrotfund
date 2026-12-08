@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.48
+- `!cb lb`: removed the explanatory line under the table.
+
 ## v1.47
 - Spike alerts for a watched player's holdings: `!cb watch <name>` makes the bot check `>p <name>` when a stock jumps 15%+ in one tick, and DM if that player holds it. `!cb watch off` disables it.
 
