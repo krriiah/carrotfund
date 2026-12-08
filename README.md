@@ -92,7 +92,7 @@ bash carrot-bot/setup.sh     # installs and starts the service
 
 ## Versioning
 
-Releases are tagged `v1`, `v1.1`, `v1.2`, … and listed in [CHANGELOG.md](CHANGELOG.md). `!cb status` and the startup DM show the running version.
+The current version is in the `VERSION` file, and each release is described in [CHANGELOG.md](CHANGELOG.md). `!cb status` and the startup DM show the running version.
 
 ## Limitations
 
@@ -112,4 +112,5 @@ Releases are tagged `v1`, `v1.1`, `v1.2`, … and listed in [CHANGELOG.md](CHANG
 | `store.py` | SQLite storage |
 | `test_parsers.py` | Parser tests against recorded Carroteh output |
 | `setup.sh` | Server installation and service setup |
+| `VERSION`, `CHANGELOG.md` | Current version and release notes |
 | `start.command`, `start.bat` | Local launchers |

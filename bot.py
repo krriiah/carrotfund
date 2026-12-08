@@ -48,6 +48,14 @@ HELP = """**Commands**
 `!cb update` — install the latest version from GitHub and restart"""
 
 
+def read_version() -> str:
+    try:
+        with open(os.path.join(HERE, "VERSION")) as f:
+            return f.read().strip()
+    except OSError:
+        return "unknown"
+
+
 async def run_cmd(*args) -> tuple[int, str]:
     """Run a command in the bot folder and return (exit code, output)."""
     try:
@@ -94,10 +102,9 @@ class CarrotBot(discord.Client):
 
     async def on_ready(self):
         self.channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
-        code, ver = await run_cmd("git", "describe", "--tags", "--always")
-        self.version = ver if code == 0 else "unknown"
+        self.version = read_version()
         print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
-        await self.dm(f"Online · version `{self.version}` · {self.settings_line()}")
+        await self.dm(f"Online · {self.version} · {self.settings_line()}")
 
     def settings_line(self):
         mode = "simulated" if self.dry else "real trades"
@@ -335,7 +342,7 @@ class CarrotBot(discord.Client):
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
                       f"AMO {str(c.fx.get('AMO', {}).get('status', 'n/a')).replace('_', ' ')}") if c else "no tick yet"
             strategies = "\n".join(f"{'→' if n == self.live else '•'} `{n}` — {s.description}" for n, s in ALL.items())
-            reply = (f"**Settings** · version `{self.version}`\n"
+            reply = (f"**Settings** · {self.version}\n"
                      f"Live strategy: **{self.live or 'off'}**\n"
                      f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
                      f"Paper trading: **{'on' if self.paper else 'off'}**\n\n"
@@ -364,11 +371,11 @@ class CarrotBot(discord.Client):
             self.store.db.commit()
             reply = f"Paper portfolios reset to {START_CASH:,.0f}. The live wallet and market data are unchanged."
         elif sub == "update":
-            code, out = await run_cmd("git", "pull", "--ff-only", "--tags")
+            code, out = await run_cmd("git", "pull", "--ff-only")
             if code != 0:
                 reply = f"❌ Update failed:\n```\n{out[-1500:]}\n```"
             elif "Already up to date" in out:
-                reply = f"Already up to date (version `{self.version}`)."
+                reply = f"Already up to date ({self.version})."
             else:
                 await msg.channel.send("Update downloaded. Installing and restarting; you'll get a DM when the bot is back online.")
                 await run_cmd(sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt")
