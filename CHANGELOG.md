@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.3
+- `!cb status` and the Online DM are short lines instead of a grid of boxes.
+- The command list is grouped into Info, Settings and Actions.
+- Order DMs say what happened ("✅ Bought 2 CRT") with only the first line of Carroteh's reply.
+
 ## v1.5.2
 - `!cb lb` is a ranked list again, one line per strategy, that wraps cleanly on mobile.
 - `!cb strats` uses short one-line descriptions; the fee-filter note moved to the footer.

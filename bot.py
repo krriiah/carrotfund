@@ -40,18 +40,19 @@ GREEN, GOLD, RED = 0x3FA34D, 0xE0B33A, 0xD94F4F
 # Market ticks happen at :00, :20 and :40; the bot checks in shortly after each.
 TICK_TIMES = [dt.time(h, m, TICK_DELAY % 60, tzinfo=dt.timezone.utc) for h in range(24) for m in (0, 20, 40)]
 
-COMMANDS = [
-    ("!cb status", "version, settings and the market"),
-    ("!cb strats", "list strategies (live one marked)"),
-    ("!cb lb", "leaderboard"),
-    ("!cb live <name>` / `!cb live off", "choose the live strategy"),
-    ("!cb dry on` / `!cb dry off", "simulate live trades / place real trades"),
-    ("!cb paper on` / `!cb paper off", "run the other strategies on paper"),
-    ("!cb reset paper", "restart paper portfolios at the live wallet's value"),
-    ("!cb tick", "run a tick now"),
-    ("!cb say <command>", "send a Carroteh command and show the reply"),
-    ("!cb update", "install the latest version and restart"),
-]
+HELP = """**Info**
+`!cb status` — settings and market
+`!cb strats` — strategies
+`!cb lb` — leaderboard
+**Settings**
+`!cb live <name|off>` — live strategy
+`!cb dry on|off` — simulate / real trades
+`!cb paper on|off` — paper trading
+**Actions**
+`!cb tick` — run a tick now
+`!cb reset paper` — restart paper portfolios
+`!cb say <cmd>` — send a Carroteh command
+`!cb update` — update and restart"""
 
 
 def read_version() -> str:
@@ -71,6 +72,24 @@ async def run_cmd(*args) -> tuple[int, str]:
         return 127, f"{args[0]} is not installed"
     out, _ = await proc.communicate()
     return proc.returncode, out.decode(errors="replace").strip()
+
+
+def describe_order(cmd: str) -> tuple[str, str]:
+    """('Bought', '2 CRT')-style wording for a Carroteh order command."""
+    verb, sym, amt = (cmd.split() + ["", "", ""])[:3]
+    if verb == ">b":
+        return "Buy", f"{amt} {sym}"
+    if verb == ">s":
+        return "Sell", f"{amt} {sym}"
+    if verb == ">xb":
+        return "Buy", f"{sym} with {amt} carrots"
+    if verb == ">xs":
+        return "Sell", f"{amt} {sym}"
+    return "Send", cmd
+
+
+def first_line(text: str) -> str:
+    return next((l.strip() for l in text.splitlines() if l.strip()), "(empty reply)")[:200]
 
 
 def quote(text: str, limit: int = 600) -> str:
@@ -123,12 +142,23 @@ class CarrotBot(discord.Client):
         embed.set_footer(text=f"Carrot Fund · {self.version}")
         return embed
 
-    def settings_fields(self):
-        return [
-            ("Live strategy", f"`{self.live}`" if self.live else "off", True),
-            ("Dry run", "on · simulated" if self.dry else "off · real trades", True),
-            ("Paper trading", "on" if self.paper else "off", True),
-        ]
+    def status_text(self):
+        """Short status lines used by !cb status and the Online DM."""
+        mode = "simulated (dry run)" if self.dry else "real trades"
+        lines = [f"**Live** {self.live} · {mode}" if self.live else "**Live** off",
+                 f"**Paper trading** {'on' if self.paper else 'off'}"]
+        c = self.last_ctx
+        if c:
+            fmt = lambda x: "?" if x is None else f"{x:.2f}"
+            lines.append(f"**Market** {c.regime} · inflation {fmt(c.inflation)}%/day · policy {fmt(c.policy)}%/day")
+            amo = c.fx.get("AMO")
+            if amo:
+                meeting = {"clear": "no meeting", "in_session": "meeting in session",
+                           "extended": "meeting in extended session"}.get(amo["status"], amo["status"])
+                lines.append(f"**AMO** {meeting} · {amo['rate']:.2f}%/day")
+        else:
+            lines.append("**Market** waiting for the first tick")
+        return "\n".join(lines)
 
     # ---------- Discord plumbing ----------
     async def setup_hook(self):
@@ -139,7 +169,7 @@ class CarrotBot(discord.Client):
         self.version = read_version()
         print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
         await self.update_presence()
-        await self.dm(self.card(f"🌿 Online · {self.version}", fields=self.settings_fields()))
+        await self.dm(self.card(f"🌿 Online · {self.version}", self.status_text()))
 
     async def update_presence(self):
         """Show the version and live strategy as the bot's Discord status."""
@@ -315,9 +345,11 @@ class CarrotBot(discord.Client):
         cmd = self.order_to_cmd(o, ctx, pf)
         if not cmd:
             return
+        action, what = describe_order(cmd)
+        past = {"Buy": "Bought", "Sell": "Sold", "Send": "Sent"}[action]
         if self.dry:
             self.store.trade("dry", self.live, cmd + note)
-            await self.dm(self.card("🧪 Simulated order", f"`{cmd}`{note}\nDry run is on, so nothing was sent."))
+            await self.dm(self.card(f"🧪 Would {action.lower()} {what}", f"`{cmd}`{note} · dry run, nothing sent"))
             # assume the order filled so later buys in the same tick are sized correctly
             kind, sym, _ = o
             if kind in ("buy", "buy_qty"):
@@ -335,8 +367,8 @@ class CarrotBot(discord.Client):
             self.store.put(self.amo_key, True)
         if not failed and o[0] == "fxsell":
             self.store.put(self.amo_key, False)
-        title = "❌ Order failed" if failed else "✅ Order filled"
-        await self.dm(self.card(title, f"`{cmd}`{note}\n{quote(reply, 300)}", RED if failed else GREEN))
+        title = f"❌ Couldn't {action.lower()} {what}" if failed else f"✅ {past} {what}"
+        await self.dm(self.card(title, f"`{cmd}`{note}\n> {first_line(reply)}", RED if failed else GREEN))
 
     # ---------- Events between ticks ----------
     async def on_message(self, msg: discord.Message):
@@ -422,16 +454,7 @@ class CarrotBot(discord.Client):
         if sub == "lb":
             reply = self.leaderboard()
         elif sub == "status":
-            c = self.last_ctx
-            if c:
-                amo = c.fx.get("AMO", {})
-                market = (f"**{c.regime}** · inflation {c.inflation}%/day · policy {c.policy}%/day\n"
-                          f"AMO: {str(amo.get('status', 'n/a')).replace('_', ' ')}"
-                          + (f" · earns {amo['rate']:.2f}%/day" if amo.get("rate") is not None else ""))
-            else:
-                market = "No tick yet since the last restart."
-            reply = self.card("🌿 Status", fields=[("Version", self.version, True)] + self.settings_fields()
-                              + [("Market", market, False)])
+            reply = self.card("🌿 Status", self.status_text())
         elif sub == "strats":
             lines = [f"**{n}**{' · *live*' if n == self.live else ''} — {s.description}" for n, s in ALL.items()]
             reply = self.card("🌿 Strategies", "\n".join(lines))
@@ -498,7 +521,7 @@ class CarrotBot(discord.Client):
             text = msg.content.split(None, 2)[2]
             reply = self.card("🥕 Carroteh replied", f"`{text}`\n{quote(await self.ask(text), 1500)}")
         else:
-            reply = self.card("🌿 Commands", "\n".join(f"`{c}` — {d}" for c, d in COMMANDS))
+            reply = self.card("🌿 Commands", HELP)
         await send(embed=reply)
 
 

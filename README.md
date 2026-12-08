@@ -43,7 +43,7 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 
 | Command | Description |
 |---|---|
-| `!cb status` | Version, live strategy, dry run and paper trading settings, and current market conditions |
+| `!cb status` | Live strategy and mode, paper trading, the market regime and rates, and AMO's meeting status and rate |
 | `!cb strats` | List the strategies, with the live one marked |
 | `!cb lb` | Leaderboard: your wallet on top, then strategies ranked one per line with return since the last reset and the change over the last tick (and last day, once there's a day of history) |
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
