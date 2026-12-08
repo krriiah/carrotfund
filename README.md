@@ -45,7 +45,7 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 |---|---|
 | `!cb status` | Version, live strategy, dry run and paper trading settings, and current market conditions |
 | `!cb strats` | List the strategies, with the live one marked |
-| `!cb lb` | Leaderboard: your wallet's value and return at the top, then one box per strategy (ranked) with its return since the last reset, value, and change over the last tick and the last day |
+| `!cb lb` | Leaderboard: your wallet on top, then strategies ranked one per line with return since the last reset and the change over the last tick (and last day, once there's a day of history) |
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
 | `!cb dry on` / `!cb dry off` | **On:** live orders are simulated and sent to you by DM. **Off:** real trades |
 | `!cb paper on` / `!cb paper off` | Enable or disable paper simulation of the other strategies |

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.2
+- `!cb lb` is a ranked list again, one line per strategy, that wraps cleanly on mobile.
+- `!cb strats` uses short one-line descriptions; the fee-filter note moved to the footer.
+
 ## v1.5.1
 - Full strategy names are back (`equal_weight`, `dip_buyer`, …); saved settings and history carry over, and short names still work in `!cb live`.
 - `!cb lb` uses one box per strategy instead of a fixed-width table, so it fits any screen: your wallet at the top, then strategies ranked with return since reset, value, and last tick / last day.

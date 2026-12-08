@@ -389,25 +389,26 @@ class CarrotBot(discord.Client):
             return self.card("🌿 Leaderboard", "No data yet; it fills in after the next tick.")
         total = {s: 100 * (v / base - 1) for s, (_, v) in latest.items()}
 
-        if "LIVE" in latest:
-            ts, v = latest["LIVE"]
-            wallet = (f"**Your wallet:** {v:,.0f} carrots · **{pct(total['LIVE'])}** "
-                      f"· tick {pct(change('LIVE', ts, v, 600))} · day {pct(change('LIVE', ts, v, 86400))}")
-        else:
-            wallet = "**Your wallet:** not read yet"
-        if not self.paper:
-            wallet += "\nPaper trading is **off**, so these don't update (`!cb paper on`)."
-
-        medals = ["🥇", "🥈", "🥉"]
-        ranked = sorted((s for s in latest if s != "LIVE"), key=lambda s: -total[s])
-        fields = []
-        for i, s in enumerate(ranked):
+        def moves(s):
             ts, v = latest[s]
-            name = f"{medals[i] if i < 3 else f'{i + 1}.'} {s}" + (" · live" if s == self.live else "")
-            value = (f"**{pct(total[s])}** · {v:,.0f}\n"
-                     f"tick {pct(change(s, ts, v, 600))} · day {pct(change(s, ts, v, 86400))}")
-            fields.append((name, value, True))
-        embed = self.card("🌿 Leaderboard", wallet, fields=fields)
+            parts = [f"tick {pct(change(s, ts, v, 600))}"]
+            day = change(s, ts, v, 86400)
+            if day is not None:
+                parts.append(f"day {pct(day)}")
+            return " · ".join(parts)
+
+        lines = []
+        if "LIVE" in latest:
+            lines.append(f"💼 **Your wallet** **{pct(total['LIVE'])}** · {latest['LIVE'][1]:,.0f} · {moves('LIVE')}")
+        if not self.paper:
+            lines.append("*Paper trading is off, so the strategies below aren't updating (`!cb paper on`).*")
+        lines.append("")
+        medals = ["🥇", "🥈", "🥉"]
+        for i, s in enumerate(sorted((s for s in latest if s != "LIVE"), key=lambda s: -total[s])):
+            rank = medals[i] if i < 3 else f"`{i + 1:>2}`"
+            live = " · *live*" if s == self.live else ""
+            lines.append(f"{rank} **{s}**{live} **{pct(total[s])}** · {moves(s)}")
+        embed = self.card("🌿 Leaderboard", "\n".join(lines))
         embed.set_footer(text=f"Carrot Fund · {self.version} · returns since reset ({base:,.2f})")
         return embed
 
@@ -432,8 +433,10 @@ class CarrotBot(discord.Client):
             reply = self.card("🌿 Status", fields=[("Version", self.version, True)] + self.settings_fields()
                               + [("Market", market, False)])
         elif sub == "strats":
-            lines = [f"`{n}` — {s.description}" + (" · **live**" if n == self.live else "") for n, s in ALL.items()]
+            lines = [f"**{n}**{' · *live*' if n == self.live else ''} — {s.description}" for n, s in ALL.items()]
             reply = self.card("🌿 Strategies", "\n".join(lines))
+            reply.set_footer(text=f"Carrot Fund · {self.version} · momentum, reversal, trend_3, sus_flip and "
+                                  f"volatility_chaser only trade when the move beats the ~2% fee")
         elif sub == "live" and arg:
             name = resolve(arg)
             if arg != "off" and not name:
