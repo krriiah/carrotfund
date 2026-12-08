@@ -1,7 +1,5 @@
 # Carrot Exchange Bot
 
-An automated trader for the Carroteh Discord market game. The bot holds its own in-game wallet, reads the market board every tick, and trades it with a configurable strategy.
-
 ## Overview
 
 On every market tick (:00, :20 and :40, plus a short delay), the bot:
