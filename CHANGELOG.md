@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.1
+- Full strategy names are back (`equal_weight`, `dip_buyer`, …); saved settings and history carry over, and short names still work in `!cb live`.
+- `!cb lb` uses one box per strategy instead of a fixed-width table, so it fits any screen: your wallet at the top, then strategies ranked with return since reset, value, and last tick / last day.
+
 ## v1.5
 - Shorter strategy names everywhere (commands, `!cb strats`, the leaderboard and DMs): `eq_wt`, `eq_rebal`, `dip`, `sus_cyc`, `regime`, `amo`, `momentum`, `reversal`, `trend_3`, `sus_flip`, `vol_chs`. Saved settings and history carry over from the old names, and old names still work in `!cb live`.
 - Every message the bot sends is now a card in the same style: green for normal messages, gold for alerts, red for problems. Includes command replies, trade fills, regime and rate changes, and errors.

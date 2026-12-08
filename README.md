@@ -19,17 +19,17 @@ It sends the owner a DM for each trade, and on regime changes, policy rate chang
 
 | Name | Rules |
 |---|---|
-| `eq_wt` | Buys all six stocks once, as evenly as whole shares allow, then holds. |
-| `eq_rebal` | Like `eq_wt`, but once a day re-evens the holdings if any stock is more than 10 percentage points off its equal share. Adds a previously skipped stock once it fits. |
-| `dip` | Buys any stock after a 12%+ one-tick drop; sells at +10% or after 18 open-market ticks (6 hours). Max 3 positions. |
-| `sus_cyc` | Buys SUS at 6 or below; sells one third at 40 and half the remainder at 48; exits if a recession starts while SUS is above 12. |
-| `regime` | Holds CRT + SUS in Expansion/Boom and HNK + FMR in Recession; trades only when the regime changes. |
-| `amo` | Holds AMO for its daily interest; sells it all at the first Emergency Meeting warning. |
+| `equal_weight` | Buys all six stocks once, as evenly as whole shares allow, then holds. |
+| `equal_rebalance` | Like `equal_weight`, but once a day re-evens the holdings if any stock is more than 10 percentage points off its equal share. Adds a previously skipped stock once it fits. |
+| `dip_buyer` | Buys any stock after a 12%+ one-tick drop; sells at +10% or after 18 open-market ticks (6 hours). Max 3 positions. |
+| `sus_cycle` | Buys SUS at 6 or below; sells one third at 40 and half the remainder at 48; exits if a recession starts while SUS is above 12. |
+| `regime_rotation` | Holds CRT + SUS in Expansion/Boom and HNK + FMR in Recession; trades only when the regime changes. |
+| `amo_carry` | Holds AMO for its daily interest; sells it all at the first Emergency Meeting warning. |
 | `momentum` | All-in on this tick's biggest gainer; switches only when the new leader beats the current holding by more than the fee edge. |
 | `reversal` | All-in on this tick's biggest loser, betting on a bounce; switches only when the new drop is bigger by more than the fee edge. |
 | `trend_3` | All-in on the best performer over the last 3 ticks; switches only when the new leader is ahead by more than the fee edge. |
 | `sus_flip` | Buys SUS after an up tick larger than the fee edge; sells after a down tick larger than the fee edge. |
-| `vol_chs` | Splits cash between the two biggest movers, up or down; swaps a holding only when a new mover is bigger by more than the fee edge. |
+| `volatility_chaser` | Splits cash between the two biggest movers, up or down; swaps a holding only when a new mover is bigger by more than the fee edge. |
 
 The last five re-evaluate every tick but only trade when the signal beats the current position by more than the **fee edge**: `MIN_EDGE = 2.0` percentage points in `strategies.py`, roughly the 1% fee to sell plus 1% to buy. This filters out trades that fees would mostly consume; it does not guarantee a trade is profitable. Raise `MIN_EDGE` for fewer, stronger trades.
 
@@ -45,7 +45,7 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 |---|---|
 | `!cb status` | Version, live strategy, dry run and paper trading settings, and current market conditions |
 | `!cb strats` | List the strategies, with the live one marked |
-| `!cb lb` | Leaderboard of paper portfolios and the live wallet (`LIVE`): value, total return since the last reset, gap to LIVE in percentage points, and return over the last tick and the last day |
+| `!cb lb` | Leaderboard: your wallet's value and return at the top, then one box per strategy (ranked) with its return since the last reset, value, and change over the last tick and the last day |
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
 | `!cb dry on` / `!cb dry off` | **On:** live orders are simulated and sent to you by DM. **Off:** real trades |
 | `!cb paper on` / `!cb paper off` | Enable or disable paper simulation of the other strategies |
@@ -66,7 +66,7 @@ Copy `.env.example` to `.env` and fill it in:
 | `CHANNEL_ID` | Dedicated channel where the bot sends commands |
 | `CARROTEH_ID` | Carroteh's user ID |
 | `OWNER_ID` | Your user ID. You receive alerts and can use `!cb` commands |
-| `LIVE_STRATEGY` | Initial live strategy (default `eq_wt`) |
+| `LIVE_STRATEGY` | Initial live strategy (default `equal_weight`) |
 | `DRY_RUN` | `1` to simulate live trades, `0` for real trades |
 | `PAPER_TRADING` | `1` to simulate the other strategies |
 | `START_CASH` | Starting balance for paper portfolios and leaderboard returns (default 1,000) |

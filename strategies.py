@@ -25,7 +25,7 @@ class Strategy:
 
 
 class AmoCarry(Strategy):
-    name = "amo"
+    name = "amo_carry"
     description = "hold AMO for its daily interest; sell it all at the first Emergency Meeting warning"
 
     MIN_RATE = 1.5  # %/day; below this the interest doesn't cover the 1% round-trip spread
@@ -43,7 +43,7 @@ class AmoCarry(Strategy):
 
 
 class SusCycle(Strategy):
-    name = "sus_cyc"
+    name = "sus_cycle"
     description = "buy SUS at 6 or below; sell in steps at 40 and 48; exit if a recession starts"
 
     BUY_AT, CRASH_EXIT_ABOVE = 6.0, 12.0
@@ -72,7 +72,7 @@ class SusCycle(Strategy):
 
 
 class RegimeRotation(Strategy):
-    name = "regime"
+    name = "regime_rotation"
     description = "CRT + SUS in Expansion/Boom, HNK + FMR in Recession; trades only when the regime changes"
 
     def decide(self, ctx, pf, st):
@@ -88,7 +88,7 @@ class RegimeRotation(Strategy):
 
 
 class DipBuyer(Strategy):
-    name = "dip"
+    name = "dip_buyer"
     description = "buy any stock after a 12%+ one-tick drop; sell at +10% or after 6 hours (max 3 positions)"
 
     DROP, TAKE_PROFIT, MAX_TICKS, MAX_POS = -12.0, 1.10, 18, 3
@@ -134,7 +134,7 @@ def equal_share_targets(prices: dict, budget: float) -> dict:
 
 
 class EqualWeight(Strategy):
-    name = "eq_wt"
+    name = "equal_weight"
     description = "buy all six stocks once, as evenly as whole shares allow, then hold"
 
     def decide(self, ctx, pf, st):
@@ -148,8 +148,8 @@ class EqualWeight(Strategy):
 
 
 class EqualRebalance(Strategy):
-    name = "eq_rebal"
-    description = "eq_wt, but once a day re-evens the holdings if any stock is more than 10 points off its equal share"
+    name = "equal_rebalance"
+    description = "equal_weight, but once a day re-evens the holdings if any stock is more than 10 points off its equal share"
 
     DRIFT = 10.0  # percentage points away from the equal share that triggers a rebalance
 
@@ -266,7 +266,7 @@ class SusFlip(Strategy):
 
 
 class VolatilityChaser(Strategy):
-    name = "vol_chs"
+    name = "volatility_chaser"
     description = "splits cash between the two biggest movers, up or down; swaps a holding only when a new mover is bigger by more than the ~2% fee"
 
     SLOTS = 2
@@ -293,17 +293,17 @@ ALL = {s.name: s for s in (
     EqualWeight(), EqualRebalance(), DipBuyer(), SusCycle(), RegimeRotation(), AmoCarry(),
     Momentum(), Reversal(), Trend3(), SusFlip(), VolatilityChaser(),
 )}
-USES_AMO = {"amo"}
+USES_AMO = {"amo_carry"}
 
 # Earlier names, so saved settings and data carry over after renaming.
 LEGACY_NAMES = {
-    "boglehead": "eq_wt", "equal_weight": "eq_wt",
-    "equal_rebalance": "eq_rebal",
-    "falling_knives": "dip", "dip_buyer": "dip",
-    "sussy_baka": "sus_cyc", "sus_cycle": "sus_cyc",
-    "vibe_shift": "regime", "regime_rotation": "regime",
-    "emergency_meeting": "amo", "amo_carry": "amo",
-    "volatility_chaser": "vol_chs",
+    "boglehead": "equal_weight", "eq_wt": "equal_weight",
+    "eq_rebal": "equal_rebalance",
+    "falling_knives": "dip_buyer", "dip": "dip_buyer",
+    "sussy_baka": "sus_cycle", "sus_cyc": "sus_cycle",
+    "vibe_shift": "regime_rotation", "regime": "regime_rotation",
+    "emergency_meeting": "amo_carry", "amo": "amo_carry",
+    "vol_chs": "volatility_chaser",
 }
 
 

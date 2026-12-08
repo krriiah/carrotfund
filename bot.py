@@ -89,7 +89,7 @@ class CarrotBot(discord.Client):
         self.cmd_lock = asyncio.Lock()
         self.tick_lock = asyncio.Lock()
         self.channel = None
-        self.live = resolve(self.store.get("live_strategy", os.getenv("LIVE_STRATEGY", "eq_wt")))
+        self.live = resolve(self.store.get("live_strategy", os.getenv("LIVE_STRATEGY", "equal_weight")))
         self.dry = self.store.get("dry_run", os.getenv("DRY_RUN", "1") == "1")
         self.paper = self.store.get("paper_trading", os.getenv("PAPER_TRADING", "1") == "1")
         self.last_ctx = None
@@ -369,8 +369,7 @@ class CarrotBot(discord.Client):
 
     # ---------- Leaderboard ----------
     def leaderboard(self):
-        """Compact table that fits Discord on mobile: value, return since reset, gap to LIVE,
-        change over the last tick and the last day."""
+        """One embed field per strategy: they sit in a grid on desktop and stack neatly on mobile."""
         db, base = self.store.db, self.baseline
 
         def value_at_or_before(name, ts):
@@ -378,29 +377,38 @@ class CarrotBot(discord.Client):
                              (name, ts)).fetchone()
             return row[0] if row else None
 
-        latest = db.execute("SELECT strategy, MAX(ts), value FROM equity GROUP BY strategy").fetchall()
-        if not latest:
-            return self.card("🌿 Leaderboard", "No data yet; it fills in after the next tick.")
-        total = {s: 100 * (v / base - 1) for s, _, v in latest}
-        live_total = total.get("LIVE")
-
-        def pct(x):
-            return f"{x:+.1f}" if x is not None else "-"
-
         def change(name, now_ts, now_value, seconds):
             old = value_at_or_before(name, now_ts - seconds)
             return 100 * (now_value / old - 1) if old else None
 
-        rows = []
-        for s, ts, v in sorted(latest, key=lambda r: -total[r[0]]):
-            vs_live = None if s == "LIVE" or live_total is None else total[s] - live_total
-            rows.append(f"{'>' if s == self.live else ' '}{s:<8}{v:>6,.0f}"
-                        f"{pct(total[s]):>6}{pct(vs_live):>6}{pct(change(s, ts, v, 600)):>6}"
-                        f"{pct(change(s, ts, v, 86400)):>6}")
-        header = f" {'strat':<8}{'val':>6}{'tot%':>6}{'vsLV':>6}{'tick%':>6}{'day%':>6}"
-        fields = [] if self.paper else [("Paper trading is off", "Paper strategies aren't updating · `!cb paper on`", False)]
-        embed = self.card("🌿 Leaderboard", "```\n" + header + "\n" + "\n".join(rows) + "\n```", fields=fields)
-        embed.set_footer(text=f"Carrot Fund · {self.version} · > live · tot since reset ({base:,.2f}) · vsLV = pts vs LIVE")
+        def pct(x):
+            return "—" if x is None else f"{x:+.1f}%".replace("-", "−")
+
+        latest = {s: (ts, v) for s, ts, v in db.execute("SELECT strategy, MAX(ts), value FROM equity GROUP BY strategy")}
+        if not latest:
+            return self.card("🌿 Leaderboard", "No data yet; it fills in after the next tick.")
+        total = {s: 100 * (v / base - 1) for s, (_, v) in latest.items()}
+
+        if "LIVE" in latest:
+            ts, v = latest["LIVE"]
+            wallet = (f"**Your wallet:** {v:,.0f} carrots · **{pct(total['LIVE'])}** "
+                      f"· tick {pct(change('LIVE', ts, v, 600))} · day {pct(change('LIVE', ts, v, 86400))}")
+        else:
+            wallet = "**Your wallet:** not read yet"
+        if not self.paper:
+            wallet += "\nPaper trading is **off**, so these don't update (`!cb paper on`)."
+
+        medals = ["🥇", "🥈", "🥉"]
+        ranked = sorted((s for s in latest if s != "LIVE"), key=lambda s: -total[s])
+        fields = []
+        for i, s in enumerate(ranked):
+            ts, v = latest[s]
+            name = f"{medals[i] if i < 3 else f'{i + 1}.'} {s}" + (" · live" if s == self.live else "")
+            value = (f"**{pct(total[s])}** · {v:,.0f}\n"
+                     f"tick {pct(change(s, ts, v, 600))} · day {pct(change(s, ts, v, 86400))}")
+            fields.append((name, value, True))
+        embed = self.card("🌿 Leaderboard", wallet, fields=fields)
+        embed.set_footer(text=f"Carrot Fund · {self.version} · returns since reset ({base:,.2f})")
         return embed
 
     # ---------- Owner commands ----------
