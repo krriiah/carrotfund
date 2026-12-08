@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.44
+- Opportunity alerts by DM: a stock drops 12%+ or jumps 15%+ in one tick, or SUS is at 6 or below. Each alert repeats at most every 6 hours. Toggle with `!cb alerts on|off`; shown in `!cb status`.
+- The "Emergency Meeting has ended" DM now includes AMO's current interest rate.
+
 ## v1.43
 - `!cb reset paper` starts every paper portfolio at the live wallet's current net worth, and `!cb lb` measures all returns (including LIVE) from that value.
 - `!cb status` shows settings and the market only; the strategy list is back in `!cb strats` (live one marked).

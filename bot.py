@@ -16,6 +16,7 @@ import discord
 from discord.ext import tasks
 from dotenv import load_dotenv
 
+import alerts
 import parsers as P
 from engine import Ctx, Portfolio, accrue_fx, buy_qty, paper_execute, split_orders, STOCK_FEE, START_CASH
 from store import Store
@@ -43,6 +44,7 @@ HELP = """**Commands**
 `!cb live <name>` / `!cb live off` — choose the live strategy
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
+`!cb alerts on` / `!cb alerts off` — DMs about big drops, spikes and SUS in its buy zone
 `!cb reset paper` — restart all paper portfolios at the live wallet's value
 `!cb tick` — run a tick now
 `!cb say <command>` — send a Carroteh command and show the reply
@@ -81,6 +83,7 @@ class CarrotBot(discord.Client):
         self.live = resolve(self.store.get("live_strategy", os.getenv("LIVE_STRATEGY", "equal_weight")))
         self.dry = self.store.get("dry_run", os.getenv("DRY_RUN", "1") == "1")
         self.paper = self.store.get("paper_trading", os.getenv("PAPER_TRADING", "1") == "1")
+        self.alerts = self.store.get("alerts", True)
         self.last_ctx = None
         self.version = "unknown"
 
@@ -198,8 +201,11 @@ class CarrotBot(discord.Client):
             await self.dm(f"Policy rate changed: {prev_policy:.2f} → **{m['policy']:.2f}%/day**")
         amo = fx.get("AMO")
         if amo and amo["status"] == "clear" and self.store.get("amo_status", "clear") != "clear":
-            await self.dm("AMO: Emergency Meeting has ended.")
+            await self.dm(f"AMO: Emergency Meeting has ended. Holding AMO earns {amo['rate']:.2f}%/day again.")
             self.store.put("amo_status", "clear")
+        if self.alerts:
+            for message in alerts.due(self.store, alerts.find(ctx)):
+                await self.dm(message)
 
         if self.paper:
             self.run_paper(ctx)
@@ -368,7 +374,8 @@ class CarrotBot(discord.Client):
             reply = (f"**Settings** · {self.version}\n"
                      f"Live strategy: **{self.live or 'off'}**\n"
                      f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
-                     f"Paper trading: **{'on' if self.paper else 'off'}**\n\n"
+                     f"Paper trading: **{'on' if self.paper else 'off'}**\n"
+                     f"Opportunity alerts: **{'on' if self.alerts else 'off'}**\n\n"
                      f"**Market:** {market}")
         elif sub == "strats":
             reply = "**Strategies**\n" + "\n".join(
@@ -392,6 +399,10 @@ class CarrotBot(discord.Client):
             self.store.put("paper_trading", self.paper)
             reply = ("Paper trading **on**." if self.paper
                      else "Paper trading **off**. Only the live strategy runs; market data is still logged.")
+        elif sub == "alerts" and arg in ("on", "off"):
+            self.alerts = arg == "on"
+            self.store.put("alerts", self.alerts)
+            reply = f"Opportunity alerts **{arg}**."
         elif sub == "reset" and arg == "paper":
             live = None
             try:
