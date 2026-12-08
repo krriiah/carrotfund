@@ -7,7 +7,6 @@ import time
 
 COOLDOWN_HOURS = 6
 BIG_DROP = -12.0      # % in one tick: the dip_buyer trigger
-BIG_SPIKE = 15.0      # % in one tick: past spikes have tended to fade
 SUS_BUY_ZONE = 6.0    # SUS at or below this: the sus_cycle buy zone
 
 
@@ -19,9 +18,6 @@ def find(ctx) -> list[tuple[str, str]]:
             if move <= BIG_DROP:
                 found.append((f"drop:{t}", f"📉 **{t}** fell {abs(move):.1f}% this tick (now {ctx.prices.get(t, 0):,.2f}). "
                                            "Large one-tick drops sometimes partly rebound."))
-            elif move >= BIG_SPIKE:
-                found.append((f"spike:{t}", f"📈 **{t}** jumped {move:+.1f}% this tick (now {ctx.prices.get(t, 0):,.2f}). "
-                                            "Past spikes have often faded; a possible moment to take profit."))
         sus = ctx.prices.get("SUS")
         if sus is not None and sus <= SUS_BUY_ZONE:
             found.append(("sus_zone", f"🟢 **SUS** is at {sus:,.2f}, in the buy zone (≤ {SUS_BUY_ZONE:g}). "

@@ -44,7 +44,7 @@ HELP = """**Commands**
 `!cb live <name>` / `!cb live off` — choose the live strategy
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
-`!cb alerts on` / `!cb alerts off` — DMs about big drops, spikes and SUS in its buy zone
+`!cb alerts on` / `!cb alerts off` — DMs about big drops and SUS in its buy zone
 `!cb reset paper` — restart all paper portfolios at the live wallet's value
 `!cb tick` — run a tick now
 `!cb say <command>` — send a Carroteh command and show the reply

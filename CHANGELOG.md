@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.46
+- Removed the price-spike alert: it only helps when you already hold the stock, which the bot can't see.
+
 ## v1.45
 - Carroteh posts in channels other than the bot's own (e.g. #market-news) are saved to a new `news` table, for later analysis.
 
