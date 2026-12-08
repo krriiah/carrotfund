@@ -350,6 +350,40 @@ class CarrotBot(discord.Client):
             await self.dm(f"AMO: Emergency Meeting **{status.replace('_', ' ')}**.")
         self.store.put("amo_status", status)
 
+    # ---------- Leaderboard ----------
+    def leaderboard(self):
+        db = self.store.db
+        latest = db.execute(
+            "SELECT strategy, ts, value FROM equity e WHERE ts = (SELECT MAX(ts) FROM equity WHERE strategy = e.strategy)"
+        ).fetchall()
+        if not latest:
+            return "No data yet; the leaderboard fills in after the next tick."
+
+        def value_at_or_before(strategy, ts):
+            row = db.execute("SELECT value FROM equity WHERE strategy = ? AND ts <= ? ORDER BY ts DESC LIMIT 1",
+                             (strategy, ts)).fetchone()
+            return row[0] if row else None
+
+        def pct(now, then):
+            return f"{100 * (now / then - 1):+.1f}%" if then else "—"
+
+        base = self.baseline
+        live_total = next((v / base - 1 for s, _, v in latest if s == "LIVE"), None)
+        rows = []
+        for s, ts, v in latest:
+            total = v / base - 1
+            vs_live = "—" if s == "LIVE" or live_total is None else f"{100 * (total - live_total):+.1f}"
+            tick = pct(v, value_at_or_before(s, ts - 600))       # the previous tick (ticks are 20 min apart)
+            day = pct(v, value_at_or_before(s, ts - 86400))
+            rows.append((total, f"{'→ ' if s == self.live else '  '}{s:<17}{v:>7,.0f}{100 * total:>+8.1f}%"
+                                f"{vs_live:>8}{tick:>8}{day:>8}"))
+        rows.sort(key=lambda r: -r[0])
+        header = f"  {'strategy':<17}{'value':>7}{'total':>9}{'vs LIVE':>8}{'1 tick':>8}{'1 day':>8}"
+        reply = "```\n" + header + "\n" + "\n".join(r for _, r in rows) + "\n```"
+        if not self.paper:
+            reply += "Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
+        return reply
+
     # ---------- Owner commands ----------
     async def owner_command(self, msg):
         parts = msg.content.split()
@@ -358,15 +392,7 @@ class CarrotBot(discord.Client):
         reply = None
 
         if sub == "lb":
-            rows = self.store.db.execute(
-                "SELECT strategy, value FROM equity e WHERE ts = (SELECT MAX(ts) FROM equity WHERE strategy = e.strategy)"
-            ).fetchall()
-            rows.sort(key=lambda r: -r[1])
-            base = self.baseline
-            lines = [f"{'→ ' if s == self.live else '  '}{s:<18}{v:>10,.0f}  {100 * (v / base - 1):+7.1f}%" for s, v in rows]
-            reply = f"```\n  {'strategy':<18}{'value':>10}  {'return':>7}\n" + "\n".join(lines) + "\n```"
-            if not self.paper:
-                reply += "Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
+            reply = self.leaderboard()
         elif sub == "status":
             c = self.last_ctx
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
