@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5
+- Shorter strategy names everywhere (commands, `!cb strats`, the leaderboard and DMs): `eq_wt`, `eq_rebal`, `dip`, `sus_cyc`, `regime`, `amo`, `momentum`, `reversal`, `trend_3`, `sus_flip`, `vol_chs`. Saved settings and history carry over from the old names, and old names still work in `!cb live`.
+- Every message the bot sends is now a card in the same style: green for normal messages, gold for alerts, red for problems. Includes command replies, trade fills, regime and rate changes, and errors.
+- `!cb status` shows settings and the market as labelled fields, including AMO's current rate.
+
 ## v1.4.6
 - `!cb lb` is a green embed with a compact table that fits on mobile: short strategy names, value, return since reset, points vs LIVE, last tick and last day.
 
