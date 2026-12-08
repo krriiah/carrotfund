@@ -37,9 +37,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TICK_TIMES = [dt.time(h, m, TICK_DELAY % 60, tzinfo=dt.timezone.utc) for h in range(24) for m in (0, 20, 40)]
 
 HELP = """**Commands**
-`!cb status` — version, settings and current market regime
+`!cb status` — settings (live strategy, dry run, paper trading), all strategies and the market
 `!cb lb` — leaderboard (paper strategies and the live wallet)
-`!cb strats` — list strategies
 `!cb live <name>` / `!cb live off` — choose the live strategy
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
@@ -335,7 +334,13 @@ class CarrotBot(discord.Client):
             c = self.last_ctx
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
                       f"AMO {str(c.fx.get('AMO', {}).get('status', 'n/a')).replace('_', ' ')}") if c else "no tick yet"
-            reply = f"Version `{self.version}` · {self.settings_line()}\nMarket: {market}"
+            strategies = "\n".join(f"{'→' if n == self.live else '•'} `{n}` — {s.description}" for n, s in ALL.items())
+            reply = (f"**Settings** · version `{self.version}`\n"
+                     f"Live strategy: **{self.live or 'off'}**\n"
+                     f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
+                     f"Paper trading: **{'on' if self.paper else 'off'}**\n\n"
+                     f"**Strategies** (→ = live)\n{strategies}\n\n"
+                     f"**Market:** {market}")
         elif sub == "live" and arg:
             name = resolve(arg)
             if arg != "off" and not name:
@@ -376,8 +381,6 @@ class CarrotBot(discord.Client):
         elif sub == "say" and arg:
             text = msg.content.split(None, 2)[2]
             reply = "Carroteh replied:\n> " + (await self.ask(text))[:1500]
-        elif sub == "strats":
-            reply = "\n".join(f"**{n}** — {s.description}" for n, s in ALL.items())
         else:
             reply = HELP
         await msg.channel.send(reply)
