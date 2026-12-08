@@ -1,29 +1,29 @@
 # Changelog
 
-## v1.45
+## v1.4.5
 - Internal improvements.
 
-## v1.44
+## v1.4.4
 - Help and documentation cleanup.
 
-## v1.43
+## v1.4.3
 - `!cb lb`: removed the explanatory line under the table.
 
-## v1.42
+## v1.4.2
 - Carroteh posts in channels other than the bot's own (e.g. #market-news) are saved to a new `news` table, for later analysis.
 
-## v1.41
+## v1.4.1
 - The "Emergency Meeting has ended" DM now includes AMO's current interest rate.
 
 ## v1.4
 - `!cb reset paper` starts every paper portfolio at the live wallet's current net worth, and `!cb lb` measures all returns (including LIVE) from that value.
 - `!cb status` shows settings and the market only; the strategy list is back in `!cb strats` (live one marked).
 
-## v1.32
+## v1.3.2
 - `!cb reset paper` shows every strategy at the starting balance immediately, instead of after the next tick.
 - `!cb lb` notes when paper trading is off.
 
-## v1.31
+## v1.3.1
 - Fee filter for `momentum`, `reversal`, `trend_3`, `sus_flip` and `volatility_chaser`: they only trade when the new position's signal beats the current one by more than `MIN_EDGE` (2 percentage points, about the round-trip fee). In a replay of past prices this cut their trade counts roughly in half.
 
 ## v1.3
@@ -31,7 +31,7 @@
 - Removed `random_baseline` and `sus_cycle_carry` (10 strategies total). Their paper data is cleared automatically.
 - Strategies are listed in the same format as the command list, with the live one marked **(live)**.
 
-## v1.21
+## v1.2.1
 - README: documented the version numbering scheme.
 
 ## v1.2
@@ -41,7 +41,7 @@
 - `!cb status` shows all settings (live strategy, dry run, paper trading), every strategy with the live one marked, and market conditions. `!cb strats` is removed.
 - The bot reports its version from the `VERSION` file in `!cb status` and the startup DM.
 
-## v1.01
+## v1.0.1
 - README: removed the introductory paragraph.
 
 ## v1
