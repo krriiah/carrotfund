@@ -37,12 +37,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TICK_TIMES = [dt.time(h, m, TICK_DELAY % 60, tzinfo=dt.timezone.utc) for h in range(24) for m in (0, 20, 40)]
 
 HELP = """**Commands**
-`!cb status` — settings (live strategy, dry run, paper trading), all strategies and the market
+`!cb status` — version, settings (live strategy, dry run, paper trading) and the market
+`!cb strats` — list strategies, with the live one marked
 `!cb lb` — leaderboard (paper strategies and the live wallet)
 `!cb live <name>` / `!cb live off` — choose the live strategy
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
-`!cb reset paper` — restart all paper portfolios
+`!cb reset paper` — restart all paper portfolios at the live wallet's value
 `!cb tick` — run a tick now
 `!cb say <command>` — send a Carroteh command and show the reply
 `!cb update` — install the latest version from GitHub and restart"""
@@ -213,7 +214,7 @@ class CarrotBot(discord.Client):
         values = {}
         for name, strat in ALL.items():
             saved = self.store.get(f"paper:{name}")
-            pf = Portfolio.from_json(saved) if saved else Portfolio()
+            pf = Portfolio.from_json(saved) if saved else Portfolio(cash=self.baseline)
             st = self.store.get(f"paper_state:{name}", {})
             accrue_fx(pf, ctx.fx)
             for line in paper_execute(pf, strat.decide(ctx, pf, st), ctx):
@@ -253,6 +254,11 @@ class CarrotBot(discord.Client):
             if not self.dry:
                 pf = await self.live_portfolio() or pf
         self.store.put(self.state_key, st)
+
+    @property
+    def baseline(self):
+        """Starting value for paper portfolios and leaderboard returns (set by !cb reset paper)."""
+        return self.store.get("baseline", START_CASH)
 
     @property
     def amo_key(self):
@@ -349,23 +355,24 @@ class CarrotBot(discord.Client):
                 "SELECT strategy, value FROM equity e WHERE ts = (SELECT MAX(ts) FROM equity WHERE strategy = e.strategy)"
             ).fetchall()
             rows.sort(key=lambda r: -r[1])
-            lines = [f"{'→ ' if s == self.live else '  '}{s:<18}{v:>10,.0f}  {100 * (v / START_CASH - 1):+7.1f}%" for s, v in rows]
+            base = self.baseline
+            lines = [f"{'→ ' if s == self.live else '  '}{s:<18}{v:>10,.0f}  {100 * (v / base - 1):+7.1f}%" for s, v in rows]
             reply = (f"```\n  {'strategy':<18}{'value':>10}  {'return':>7}\n" + "\n".join(lines)
-                     + f"\n```Returns are measured against {START_CASH:,.0f}. LIVE is the bot's real wallet.")
+                     + f"\n```Returns are measured from {base:,.2f}, the starting value at the last reset. LIVE is the bot's real wallet.")
             if not self.paper:
                 reply += " Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
         elif sub == "status":
             c = self.last_ctx
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
                       f"AMO {str(c.fx.get('AMO', {}).get('status', 'n/a')).replace('_', ' ')}") if c else "no tick yet"
-            strategies = "\n".join(f"`{n}` — {s.description}" + (" **(live)**" if n == self.live else "")
-                                   for n, s in ALL.items())
             reply = (f"**Settings** · {self.version}\n"
                      f"Live strategy: **{self.live or 'off'}**\n"
                      f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
                      f"Paper trading: **{'on' if self.paper else 'off'}**\n\n"
-                     f"**Strategies**\n{strategies}\n\n"
                      f"**Market:** {market}")
+        elif sub == "strats":
+            reply = "**Strategies**\n" + "\n".join(
+                f"`{n}` — {s.description}" + (" **(live)**" if n == self.live else "") for n, s in ALL.items())
         elif sub == "live" and arg:
             name = resolve(arg)
             if arg != "off" and not name:
@@ -386,11 +393,25 @@ class CarrotBot(discord.Client):
             reply = ("Paper trading **on**." if self.paper
                      else "Paper trading **off**. Only the live strategy runs; market data is still logged.")
         elif sub == "reset" and arg == "paper":
+            live = None
+            try:
+                pf = await self.live_portfolio()   # also records the wallet's current net worth
+                if pf is not None:
+                    row = self.store.db.execute(
+                        "SELECT value FROM equity WHERE strategy = 'LIVE' ORDER BY ts DESC LIMIT 1").fetchone()
+                    live = row[0] if row else None
+            except asyncio.TimeoutError:
+                pass
+            base = live or START_CASH
             self.store.db.execute("DELETE FROM state WHERE key LIKE 'paper:%' OR key LIKE 'paper_state:%'")
             self.store.db.execute("DELETE FROM equity WHERE strategy != 'LIVE'")
             self.store.db.commit()
-            self.store.equity({name: START_CASH for name in ALL})
-            reply = f"Paper portfolios reset to {START_CASH:,.0f}. The live wallet and market data are unchanged."
+            self.store.put("baseline", base)
+            for name in ALL:
+                self.store.put(f"paper:{name}", Portfolio(cash=base).to_json())
+            self.store.equity({name: base for name in ALL})
+            source = "the live wallet's current value" if live else "START_CASH (live value unavailable)"
+            reply = f"Paper portfolios reset to {base:,.2f}, {source}. Returns are now measured from this value."
         elif sub == "update":
             code, out = await run_cmd("git", "pull", "--ff-only")
             if code != 0:

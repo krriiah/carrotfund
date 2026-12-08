@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.43
+- `!cb reset paper` starts every paper portfolio at the live wallet's current net worth, and `!cb lb` measures all returns (including LIVE) from that value.
+- `!cb status` shows settings and the market only; the strategy list is back in `!cb strats` (live one marked).
+
 ## v1.42
 - `!cb reset paper` shows every strategy at the starting balance immediately, instead of after the next tick.
 - `!cb lb` notes when paper trading is off.
