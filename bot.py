@@ -1,0 +1,387 @@
+"""Carrot Exchange bot.
+
+Every market tick the bot reads the Carroteh market board, logs it, runs one live
+strategy on its own wallet and, optionally, simulates the other strategies on paper.
+
+Run:  python bot.py      (settings are read from .env; see .env.example)
+"""
+import asyncio
+import datetime as dt
+import math
+import os
+import sys
+import traceback
+
+import discord
+from discord.ext import tasks
+from dotenv import load_dotenv
+
+import parsers as P
+from engine import Ctx, Portfolio, accrue_fx, buy_qty, paper_execute, split_orders, STOCK_FEE, START_CASH
+from store import Store
+from strategies import ALL, LEGACY_NAMES, USES_AMO, resolve
+
+load_dotenv()
+TOKEN = os.environ["DISCORD_TOKEN"]
+CHANNEL_ID = int(os.environ["CHANNEL_ID"])
+CARROTEH_ID = int(os.environ["CARROTEH_ID"])
+OWNER_ID = int(os.environ["OWNER_ID"])
+CMD_MARKET = os.getenv("CMD_MARKET", ">m")
+CMD_FX = os.getenv("CMD_FX", ">fx")
+CMD_PORTFOLIO = os.getenv("CMD_PORTFOLIO", ">p")
+TICK_DELAY = int(os.getenv("TICK_DELAY_SECONDS", "45"))
+REPLY_TIMEOUT = 25
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Market ticks happen at :00, :20 and :40; the bot checks in shortly after each.
+TICK_TIMES = [dt.time(h, m, TICK_DELAY % 60, tzinfo=dt.timezone.utc) for h in range(24) for m in (0, 20, 40)]
+
+HELP = """**Commands**
+`!cb status` — version, settings and current market regime
+`!cb lb` — leaderboard (paper strategies and the live wallet)
+`!cb strats` — list strategies
+`!cb live <name>` / `!cb live off` — choose the live strategy
+`!cb dry on` / `!cb dry off` — simulate live trades / place real trades
+`!cb paper on` / `!cb paper off` — run the other strategies on paper
+`!cb reset paper` — restart all paper portfolios
+`!cb tick` — run a tick now
+`!cb say <command>` — send a Carroteh command and show the reply
+`!cb update` — install the latest version from GitHub and restart"""
+
+
+async def run_cmd(*args) -> tuple[int, str]:
+    """Run a command in the bot folder and return (exit code, output)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args, cwd=HERE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    except FileNotFoundError:
+        return 127, f"{args[0]} is not installed"
+    out, _ = await proc.communicate()
+    return proc.returncode, out.decode(errors="replace").strip()
+
+
+class CarrotBot(discord.Client):
+    def __init__(self):
+        intents = discord.Intents.default()
+        intents.message_content = True
+        super().__init__(intents=intents)
+        self.store = Store()
+        self.migrate_names()
+        self.cmd_lock = asyncio.Lock()
+        self.tick_lock = asyncio.Lock()
+        self.channel = None
+        self.live = resolve(self.store.get("live_strategy", os.getenv("LIVE_STRATEGY", "equal_weight")))
+        self.dry = self.store.get("dry_run", os.getenv("DRY_RUN", "1") == "1")
+        self.paper = self.store.get("paper_trading", os.getenv("PAPER_TRADING", "1") == "1")
+        self.last_ctx = None
+        self.version = "unknown"
+
+    def migrate_names(self):
+        """Carry saved settings and data over from earlier strategy names."""
+        db = self.store.db
+        for old, new in LEGACY_NAMES.items():
+            for prefix in ("paper:", "paper_state:", "live_state:dry:", "live_state:real:"):
+                db.execute("UPDATE OR IGNORE state SET key = ? WHERE key = ?", (prefix + new, prefix + old))
+            db.execute("UPDATE equity SET strategy = ? WHERE strategy = ?", (new, old))
+            db.execute("UPDATE trades SET strategy = ? WHERE strategy = ?", (new, old))
+        db.commit()
+        saved = self.store.get("live_strategy")
+        if saved in LEGACY_NAMES:
+            self.store.put("live_strategy", LEGACY_NAMES[saved])
+
+    # ---------- Discord plumbing ----------
+    async def setup_hook(self):
+        self.tick_loop.start()
+
+    async def on_ready(self):
+        self.channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
+        code, ver = await run_cmd("git", "rev-parse", "--short", "HEAD")
+        self.version = ver if code == 0 else "unknown"
+        print(f"Logged in as {self.user}; live={self.live} dry={self.dry} paper={self.paper} version={self.version}")
+        await self.dm(f"Online · version `{self.version}` · {self.settings_line()}")
+
+    def settings_line(self):
+        mode = "simulated" if self.dry else "real trades"
+        return f"live strategy **{self.live or 'off'}** ({mode}) · paper trading {'on' if self.paper else 'off'}"
+
+    async def dm(self, text):
+        try:
+            user = self.get_user(OWNER_ID) or await self.fetch_user(OWNER_ID)
+            await user.send(text[:1900])
+        except discord.HTTPException as e:
+            print("DM failed:", e)
+
+    async def ask(self, cmd) -> str:
+        """Send a Carroteh command in the bot channel and return the text of its reply."""
+        async with self.cmd_lock:
+            sent = await self.channel.send(cmd)
+
+            def check(m):
+                if m.channel.id != CHANNEL_ID or m.author.id != CARROTEH_ID:
+                    return False
+                return m.reference is None or m.reference.message_id == sent.id
+
+            msg = await self.wait_for("message", check=check, timeout=REPLY_TIMEOUT)
+            await asyncio.sleep(1.5)  # embeds can arrive shortly after the message
+            try:
+                msg = await self.channel.fetch_message(msg.id)
+            except discord.HTTPException:
+                pass
+            text = P.message_text(msg)
+            self.store.raw(cmd, text)
+            await asyncio.sleep(1.0)  # pace commands
+            return text
+
+    # ---------- Tick ----------
+    @tasks.loop(time=TICK_TIMES)
+    async def tick_loop(self):
+        await self.run_tick()
+
+    @tick_loop.before_loop
+    async def _wait_ready(self):
+        await self.wait_until_ready()
+
+    async def run_tick(self):
+        if self.tick_lock.locked():
+            return
+        async with self.tick_lock:
+            try:
+                await self._tick()
+            except asyncio.TimeoutError:
+                await self.dm("⚠️ No reply from Carroteh this tick; skipped.")
+            except Exception as e:  # keep the loop running
+                traceback.print_exc()
+                await self.dm(f"⚠️ Tick error: `{type(e).__name__}: {e}`")
+
+    async def _tick(self):
+        m = P.parse_market(await self.ask(CMD_MARKET))
+        if not m:
+            await self.dm(f"⚠️ Could not read the `{CMD_MARKET}` reply (saved in the `raw` table).")
+            return
+        fx = P.parse_fx(await self.ask(CMD_FX))
+        self.store.market(m, fx)
+        if m["prices"]:
+            self.store.put("last_prices", m["prices"])
+        else:  # market closed with no price table: value holdings at the last known prices
+            m["prices"] = self.store.get("last_prices", {})
+
+        prev_regime = self.store.get("regime")
+        prev_policy = self.store.get("policy")
+        ctx = Ctx(m["prices"], m["now"], m["regime"], prev_regime, m["open"], fx, m["inflation"], m["policy"])
+        self.last_ctx = ctx
+
+        if prev_regime and m["regime"] and m["regime"] != prev_regime:
+            await self.dm(f"Regime change: **{prev_regime} → {m['regime']}**")
+        if prev_policy is not None and m["policy"] is not None and abs(m["policy"] - prev_policy) > 1e-9:
+            await self.dm(f"Policy rate changed: {prev_policy:.2f} → **{m['policy']:.2f}%/day**")
+        amo = fx.get("AMO")
+        if amo and amo["status"] == "clear" and self.store.get("amo_status", "clear") != "clear":
+            await self.dm("AMO: Emergency Meeting has ended.")
+            self.store.put("amo_status", "clear")
+
+        if self.paper:
+            self.run_paper(ctx)
+        if self.live:
+            await self.run_live(ctx)
+
+        self.store.put("regime", m["regime"])
+        self.store.put("policy", m["policy"])
+
+    # ---------- Paper trading ----------
+    def run_paper(self, ctx):
+        values = {}
+        for name, strat in ALL.items():
+            saved = self.store.get(f"paper:{name}")
+            pf = Portfolio.from_json(saved) if saved else Portfolio()
+            st = self.store.get(f"paper_state:{name}", {})
+            accrue_fx(pf, ctx.fx)
+            for line in paper_execute(pf, strat.decide(ctx, pf, st), ctx):
+                self.store.trade("paper", name, line)
+            self.store.put(f"paper:{name}", pf.to_json())
+            self.store.put(f"paper_state:{name}", st)
+            values[name] = pf.value(ctx.prices, ctx.fx)
+        self.store.equity(values)
+
+    # ---------- Live trading ----------
+    async def live_portfolio(self):
+        p = P.parse_portfolio(await self.ask(CMD_PORTFOLIO))
+        if not p:
+            return None
+        pf = Portfolio(cash=p["cash"], shares=p["shares"], fx={"AMO": 1.0} if self.store.get(self.amo_key) else {})
+        if p["net_worth"] is not None:
+            self.store.equity({"LIVE": p["net_worth"]})
+        return pf
+
+    async def run_live(self, ctx):
+        strat = ALL.get(self.live)
+        if not strat:
+            return
+        pf = await self.live_portfolio()
+        if pf is None:
+            await self.dm(f"⚠️ Could not read `{CMD_PORTFOLIO}`; no live trades this tick.")
+            return
+        st = self.store.get(self.state_key, {})
+        orders = strat.decide(ctx, pf, st)
+        sells, buys = split_orders(orders)
+        for o in sells:
+            await self.send_order(o, ctx, pf)
+        if buys and sells and not self.dry:
+            pf = await self.live_portfolio() or pf
+        for o in buys:
+            await self.send_order(o, ctx, pf)
+            if not self.dry:
+                pf = await self.live_portfolio() or pf
+        self.store.put(self.state_key, st)
+
+    @property
+    def amo_key(self):
+        return "dry_amo" if self.dry else "live_amo"
+
+    @property
+    def state_key(self):
+        return f"live_state:{'dry' if self.dry else 'real'}:{self.live}"
+
+    def order_to_cmd(self, o, ctx, pf):
+        kind, sym, amt = o
+        if kind == "sell":
+            return f">s {sym} {amt}"
+        if kind == "fxsell":
+            return f">xs {sym} all"
+        if kind == "buy":
+            q = buy_qty(pf.cash, amt, ctx.prices[sym])
+            return f">b {sym} {q}" if q > 0 else None
+        if kind == "buy_qty":
+            return f">b {sym} {int(amt)}" if int(amt) > 0 else None
+        if kind == "fxbuy":
+            carrots = math.floor(pf.cash * amt)
+            return f">xb {sym} {carrots}" if carrots >= 1 else None
+
+    async def send_order(self, o, ctx, pf):
+        cmd = self.order_to_cmd(o, ctx, pf)
+        if not cmd:
+            return
+        if self.dry:
+            self.store.trade("dry", self.live, cmd)
+            await self.dm(f"Simulated: `{cmd}`")
+            # assume the order filled so later buys in the same tick are sized correctly
+            kind, sym, _ = o
+            if kind in ("buy", "buy_qty"):
+                pf.cash -= int(cmd.split()[-1]) * ctx.prices[sym] * (1 + STOCK_FEE)
+            elif kind == "fxbuy":
+                pf.cash -= int(cmd.split()[-1])
+                self.store.put(self.amo_key, True)
+            elif kind == "fxsell":
+                self.store.put(self.amo_key, False)
+            return
+        reply = await self.ask(cmd)
+        failed = P.looks_failed(reply)
+        self.store.trade("live", self.live, cmd, reply)
+        if not failed and o[0] == "fxbuy":
+            self.store.put(self.amo_key, True)
+        if not failed and o[0] == "fxsell":
+            self.store.put(self.amo_key, False)
+        await self.dm(f"{'❌ Failed' if failed else '✅ Filled'}: `{cmd}`\n> {reply[:300]}")
+
+    # ---------- Events between ticks ----------
+    async def on_message(self, msg: discord.Message):
+        if msg.author.id == CARROTEH_ID:
+            warning = P.amo_warning(P.message_text(msg))
+            if warning:
+                await self.on_amo_warning(warning)
+        elif msg.author.id == OWNER_ID and msg.content.startswith("!cb"):
+            await self.owner_command(msg)
+
+    async def on_amo_warning(self, status):
+        last = self.store.get("amo_status", "clear")
+        ctx = self.last_ctx
+        for name in (ALL if self.paper else []):  # paper portfolios exit AMO at the last known price
+            raw = self.store.get(f"paper:{name}")
+            if raw and raw["fx"].get("AMO") and ctx:
+                pf = Portfolio.from_json(raw)
+                for line in paper_execute(pf, [("fxsell", "AMO", "all")], ctx):
+                    self.store.trade("paper", name, line + " (meeting warning)")
+                self.store.put(f"paper:{name}", pf.to_json())
+        if self.live in USES_AMO and self.store.get(self.amo_key):
+            if self.dry:
+                self.store.put(self.amo_key, False)
+                await self.dm("Simulated: `>xs AMO all` (Emergency Meeting warning)")
+            else:
+                reply = await self.ask(">xs AMO all")
+                ok = not P.looks_failed(reply)
+                if ok:
+                    self.store.put(self.amo_key, False)
+                self.store.trade("live", self.live, ">xs AMO all (meeting warning)", reply)
+                await self.dm(f"{'✅ Filled' if ok else '❌ Failed'}: `>xs AMO all` (Emergency Meeting warning)\n> {reply[:300]}")
+        if last == "clear":
+            await self.dm(f"AMO: Emergency Meeting **{status.replace('_', ' ')}**.")
+        self.store.put("amo_status", status)
+
+    # ---------- Owner commands ----------
+    async def owner_command(self, msg):
+        parts = msg.content.split()
+        sub = parts[1] if len(parts) > 1 else "help"
+        arg = parts[2] if len(parts) > 2 else None
+        reply = None
+
+        if sub == "lb":
+            rows = self.store.db.execute(
+                "SELECT strategy, value FROM equity e WHERE ts = (SELECT MAX(ts) FROM equity WHERE strategy = e.strategy)"
+            ).fetchall()
+            rows.sort(key=lambda r: -r[1])
+            lines = [f"{'→ ' if s == self.live else '  '}{s:<18}{v:>10,.0f}  {100 * (v / START_CASH - 1):+7.1f}%" for s, v in rows]
+            reply = (f"```\n  {'strategy':<18}{'value':>10}  {'return':>7}\n" + "\n".join(lines)
+                     + f"\n```Returns are measured against {START_CASH:,.0f}. LIVE is the bot's real wallet.")
+        elif sub == "status":
+            c = self.last_ctx
+            market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
+                      f"AMO {str(c.fx.get('AMO', {}).get('status', 'n/a')).replace('_', ' ')}") if c else "no tick yet"
+            reply = f"Version `{self.version}` · {self.settings_line()}\nMarket: {market}"
+        elif sub == "live" and arg:
+            name = resolve(arg)
+            if arg != "off" and not name:
+                reply = "Unknown strategy. Options: " + ", ".join(ALL)
+            else:
+                self.live = name
+                self.store.put("live_strategy", self.live)
+                reply = f"Live strategy set to **{self.live or 'off'}**."
+        elif sub == "dry" and arg in ("on", "off"):
+            self.dry = arg == "on"
+            self.store.put("dry_run", self.dry)
+            reply = "Dry run **on**: live trades are simulated." if self.dry else "Dry run **off**: live trades are real."
+        elif sub == "paper" and arg in ("on", "off"):
+            self.paper = arg == "on"
+            self.store.put("paper_trading", self.paper)
+            reply = ("Paper trading **on**." if self.paper
+                     else "Paper trading **off**. Only the live strategy runs; market data is still logged.")
+        elif sub == "reset" and arg == "paper":
+            self.store.db.execute("DELETE FROM state WHERE key LIKE 'paper:%' OR key LIKE 'paper_state:%'")
+            self.store.db.execute("DELETE FROM equity WHERE strategy != 'LIVE'")
+            self.store.db.commit()
+            reply = f"Paper portfolios reset to {START_CASH:,.0f}. The live wallet and market data are unchanged."
+        elif sub == "update":
+            code, out = await run_cmd("git", "pull", "--ff-only")
+            if code != 0:
+                reply = f"❌ Update failed:\n```\n{out[-1500:]}\n```"
+            elif "Already up to date" in out:
+                reply = f"Already up to date (version `{self.version}`)."
+            else:
+                await msg.channel.send("Update downloaded. Installing and restarting; you'll get a DM when the bot is back online.")
+                await run_cmd(sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt")
+                await self.close()  # the service manager restarts the bot on the new version
+                return
+        elif sub == "tick":
+            await msg.channel.send("Running a tick…")
+            await self.run_tick()
+            reply = "Tick complete."
+        elif sub == "say" and arg:
+            text = msg.content.split(None, 2)[2]
+            reply = "Carroteh replied:\n> " + (await self.ask(text))[:1500]
+        elif sub == "strats":
+            reply = "\n".join(f"**{n}** — {s.description}" for n, s in ALL.items())
+        else:
+            reply = HELP
+        await msg.channel.send(reply)
+
+
+if __name__ == "__main__":
+    CarrotBot().run(TOKEN)
