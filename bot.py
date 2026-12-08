@@ -45,7 +45,6 @@ HELP = """**Commands**
 `!cb dry on` / `!cb dry off` — simulate live trades / place real trades
 `!cb paper on` / `!cb paper off` — run the other strategies on paper
 `!cb alerts on` / `!cb alerts off` — DMs about big drops and SUS in its buy zone
-`!cb watch <name>` / `!cb watch off` — spike alerts for stocks that player holds
 `!cb reset paper` — restart all paper portfolios at the live wallet's value
 `!cb tick` — run a tick now
 `!cb say <command>` — send a Carroteh command and show the reply
@@ -385,8 +384,7 @@ class CarrotBot(discord.Client):
                      f"Live strategy: **{self.live or 'off'}**\n"
                      f"Dry run: **{'on' if self.dry else 'off'}** ({'live trades simulated' if self.dry else 'real trades'})\n"
                      f"Paper trading: **{'on' if self.paper else 'off'}**\n"
-                     f"Opportunity alerts: **{'on' if self.alerts else 'off'}**"
-                     f" · spike alerts for: **{self.watch or 'nobody'}**\n\n"
+                     f"Opportunity alerts: **{'on' if self.alerts else 'off'}**\n\n"
                      f"**Market:** {market}")
         elif sub == "strats":
             reply = "**Strategies**\n" + "\n".join(
