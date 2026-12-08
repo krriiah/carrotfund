@@ -11,7 +11,7 @@ On every market tick (:00, :20 and :40, plus a short delay), the bot:
 
 Give the bot **View Channel** and **Read Message History** in #market-news: Emergency Meeting warnings posted there make it sell AMO immediately instead of at the next tick.
 
-Every message the bot sends, in its channel and by DM, is a card with a green bar (gold for alerts, red for problems).
+`!cb lb`, `!cb status` and `!cb strats` reply with terminal-style images that look the same on desktop and mobile. Other messages are cards in matching colors: amber for information and alerts, green for things that went through, red for problems.
 
 It sends the owner a DM for each trade, and on regime changes, policy rate changes, AMO Emergency Meetings and errors.
 
@@ -43,9 +43,9 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 
 | Command | Description |
 |---|---|
-| `!cb status` | Live strategy and mode, paper trading, the market regime and rates, and AMO's meeting status and rate |
-| `!cb strats` | List the strategies, with the live one marked |
-| `!cb lb` | Leaderboard as an image: your wallet on top, then strategies ranked with return since the last reset, last tick and last day; the live strategy is highlighted |
+| `!cb status` | Status image: live strategy and mode, paper trading, regime, inflation, policy and savings rates, and AMO's meeting status and rate |
+| `!cb strats` | Strategy list image, with the live one highlighted |
+| `!cb lb` | Leaderboard image: your wallet on top, then strategies ranked with a bar for their return since the last reset, plus last tick and last day; the live strategy is highlighted |
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
 | `!cb dry on` / `!cb dry off` | **On:** live orders are simulated and sent to you by DM. **Off:** real trades |
 | `!cb paper on` / `!cb paper off` | Enable or disable paper simulation of the other strategies |
@@ -128,7 +128,8 @@ Every change updates `VERSION` and adds an entry to `CHANGELOG.md`.
 | `engine.py` | Paper portfolios, fees, currency interest |
 | `parsers.py` | Parsing of Carroteh replies |
 | `store.py` | SQLite storage |
-| `leaderboard_img.py` | Draws the leaderboard image |
+| `render.py` | Draws the leaderboard, status and strategy images |
+| `fonts/` | JetBrains Mono (SIL Open Font License, see `fonts/OFL.txt`) |
 | `test_parsers.py` | Parser tests against recorded Carroteh output |
 | `setup.sh` | Server installation and service setup |
 | `VERSION`, `CHANGELOG.md` | Current version and release notes |

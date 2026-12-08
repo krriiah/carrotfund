@@ -24,6 +24,7 @@ class Ctx:
     fx: dict                # {ccy: {price, rate, status}}
     inflation: float | None = None
     policy: float | None = None
+    savings: float | None = None
 
 
 @dataclass

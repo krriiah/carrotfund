@@ -48,6 +48,7 @@ def parse_market(text: str) -> dict | None:
     regime = next((r for r in REGIMES if re.search(rf"\b{r}\b", t)), None)
     infl = re.search(r"inflation\s*([\-\d.]+)\s*%", t)
     pol = re.search(r"policy(?:\s*rate)?\s*([\-\d.]+)\s*%", t)
+    sav = re.search(r"savings\s*([\-\d.]+)\s*%", t)
     is_open = bool(prices) and bool(re.search(r"\bOpen\b", t)) and not closed
     return {
         "prices": prices,
@@ -55,6 +56,7 @@ def parse_market(text: str) -> dict | None:
         "regime": regime,
         "inflation": float(infl.group(1)) if infl else None,
         "policy": float(pol.group(1)) if pol else None,
+        "savings": float(sav.group(1)) if sav else None,
         "open": is_open,
     }
 

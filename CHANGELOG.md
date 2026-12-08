@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.4
+- `!cb lb`, `!cb status` and `!cb strats` reply with terminal-style images (JetBrains Mono, amber on black) that render the same on desktop and mobile. The leaderboard shows a bar per strategy and adds a DAY column once a day of history exists.
+- Text cards use matching colors: amber for information and alerts, green for things that went through, red for problems.
+
 ## v1.5.3
 - `!cb status` and the Online DM are short lines instead of a grid of boxes.
 - The command list is grouped into Info, Settings and Actions.

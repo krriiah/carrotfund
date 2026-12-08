@@ -18,9 +18,9 @@ from dotenv import load_dotenv
 
 import alerts
 try:
-    import leaderboard_img
-except ImportError:   # Pillow not installed yet: fall back to the text leaderboard
-    leaderboard_img = None
+    import render
+except ImportError:   # Pillow not installed yet: fall back to text cards
+    render = None
 import parsers as P
 from engine import Ctx, Portfolio, accrue_fx, buy_qty, paper_execute, split_orders, STOCK_FEE, START_CASH
 from store import Store
@@ -38,8 +38,9 @@ TICK_DELAY = int(os.getenv("TICK_DELAY_SECONDS", "45"))
 REPLY_TIMEOUT = 25
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Card colors: leaf green (distinct from Carroteh's orange), gold for alerts, red for problems.
-GREEN, GOLD, RED = 0x3FA34D, 0xE0B33A, 0xD94F4F
+# Card colors, matching the terminal-style images: amber for information and alerts,
+# green for things that went through, red for problems.
+AMBER, GREEN, RED = 0xFFB000, 0x00E676, 0xFF5252
 
 # Market ticks happen at :00, :20 and :40; the bot checks in shortly after each.
 TICK_TIMES = [dt.time(h, m, TICK_DELAY % 60, tzinfo=dt.timezone.utc) for h in range(24) for m in (0, 20, 40)]
@@ -138,12 +139,12 @@ class CarrotBot(discord.Client):
             self.store.put("live_strategy", LEGACY_NAMES[saved])
 
     # ---------- Cards (every message the bot sends uses this style) ----------
-    def card(self, title, description=None, color=GREEN, fields=()):
-        embed = discord.Embed(title=title, description=description, color=color,
+    def card(self, title, description=None, color=AMBER, fields=()):
+        embed = discord.Embed(title=title.upper(), description=description, color=color,
                               timestamp=dt.datetime.now(dt.timezone.utc))
         for name, value, inline in fields:
             embed.add_field(name=name, value=value, inline=inline)
-        embed.set_footer(text=f"Carrot Fund · {self.version}")
+        embed.set_footer(text=f"CARROT FUND · {self.version.upper()}")
         return embed
 
     def status_text(self):
@@ -163,6 +164,28 @@ class CarrotBot(discord.Client):
         else:
             lines.append("**Market** waiting for the first tick")
         return "\n".join(lines)
+
+    def status_image(self):
+        items = [("LIVE", self.live or "off", render.AMBER if self.live else render.DIM),
+                 ("MODE", "simulated (dry run)" if self.dry else "real trades", None),
+                 ("PAPER", "on" if self.paper else "off", None), ("", "", None)]
+        c = self.last_ctx
+        if c:
+            fmt = lambda x: "?" if x is None else f"{x:.2f}%/day"
+            regime_col = {"Expansion": render.GREEN, "Boom": render.GREEN, "Recession": render.RED}.get(c.regime)
+            items += [("REGIME", c.regime or "?", regime_col), ("INFLATION", fmt(c.inflation), None),
+                      ("POLICY", fmt(c.policy), None)]
+            if c.savings is not None:
+                items.append(("SAVINGS", fmt(c.savings), None))
+            amo = c.fx.get("AMO")
+            if amo:
+                meeting = {"clear": "no meeting", "in_session": "meeting in session",
+                           "extended": "extended session"}.get(amo["status"], amo["status"])
+                items.append(("AMO", f"{meeting} · {amo['rate']:.2f}%/day",
+                              render.GREEN if amo["status"] == "clear" else render.RED))
+        else:
+            items.append(("MARKET", "waiting for the first tick", render.DIM))
+        return render.status(items, self.version)
 
     # ---------- Discord plumbing ----------
     async def setup_hook(self):
@@ -247,7 +270,8 @@ class CarrotBot(discord.Client):
 
         prev_regime = self.store.get("regime")
         prev_policy = self.store.get("policy")
-        ctx = Ctx(m["prices"], m["now"], m["regime"], prev_regime, m["open"], fx, m["inflation"], m["policy"])
+        ctx = Ctx(m["prices"], m["now"], m["regime"], prev_regime, m["open"], fx, m["inflation"], m["policy"],
+                  m.get("savings"))
         self.last_ctx = ctx
 
         if prev_regime and m["regime"] and m["regime"] != prev_regime:
@@ -260,7 +284,7 @@ class CarrotBot(discord.Client):
                                     f"Holding AMO earns **{amo['rate']:.2f}%/day** again."))
             self.store.put("amo_status", "clear")
         for title, description in alerts.due(self.store, alerts.find(ctx)):
-            await self.dm(self.card(title, description, GOLD))
+            await self.dm(self.card(title, description, AMBER))
 
         if self.paper:
             self.run_paper(ctx)
@@ -445,19 +469,17 @@ class CarrotBot(discord.Client):
             rank = medals[i] if i < 3 else f"{i + 1}."
             name = f"__**{s}**__" if s == self.live else f"**{s}**"   # the live strategy is underlined
             lines.append(f"{rank} {name} **{pct(total[s])}** · {moves(s)}")
-        if leaderboard_img:
+        if render:
             ranked = sorted((s for s in latest if s != "LIVE"), key=lambda s: -total[s])
 
             def row(s):
                 ts, v = latest[s]
                 return {"name": s, "value": v, "total": total[s],
                         "tick": change(s, ts, v, 600), "day": change(s, ts, v, 86400)}
-            png = leaderboard_img.render(row("LIVE") if "LIVE" in latest else None,
-                                         [row(s) for s in ranked], self.live, base, self.version)
-            embed = self.card("🌿 Leaderboard", None if self.paper else
-                              "*Paper trading is off, so strategies aren't updating (`!cb paper on`).*")
-            embed.set_image(url="attachment://leaderboard.png")
-            return embed, discord.File(png, filename="leaderboard.png")
+            png = render.leaderboard(row("LIVE") if "LIVE" in latest else None,
+                                     [row(s) for s in ranked], self.live, base, self.version)
+            note = None if self.paper else "Paper trading is off, so strategies aren't updating (`!cb paper on`)."
+            return discord.File(png, filename="leaderboard.png"), note
         embed = self.card("🌿 Leaderboard", "\n".join(lines))
         embed.set_footer(text=f"Carrot Fund · {self.version} · returns since reset ({base:,.2f})")
         return embed
@@ -472,12 +494,17 @@ class CarrotBot(discord.Client):
         if sub == "lb":
             reply = self.leaderboard()
         elif sub == "status":
-            reply = self.card("🌿 Status", self.status_text())
+            reply = (discord.File(self.status_image(), filename="status.png"), None) if render \
+                else self.card("🌿 Status", self.status_text())
         elif sub == "strats":
-            lines = [f"**{n}**{' · *live*' if n == self.live else ''} — {s.description}" for n, s in ALL.items()]
-            reply = self.card("🌿 Strategies", "\n".join(lines))
-            reply.set_footer(text=f"Carrot Fund · {self.version} · momentum, reversal, trend_3, sus_flip and "
-                                  f"volatility_chaser only trade when the move beats the ~2% fee")
+            note = ("Fast strategies (momentum, reversal, trend_3, sus_flip, volatility_chaser) "
+                    "only trade when the move beats the ~2% fee.")
+            if render:
+                png = render.strategies([(n, s.description) for n, s in ALL.items()], self.live, note)
+                reply = (discord.File(png, filename="strategies.png"), None)
+            else:
+                reply = self.card("🌿 Strategies", "\n".join(
+                    f"**{n}**{' · *live*' if n == self.live else ''} — {s.description}" for n, s in ALL.items()))
         elif sub == "live" and arg:
             name = resolve(arg)
             if arg != "off" and not name:
@@ -487,19 +514,20 @@ class CarrotBot(discord.Client):
                 self.store.put("live_strategy", self.live)
                 await self.update_presence()
                 reply = self.card("✅ Live strategy set",
-                                  f"`{name}` — {ALL[name].description}" if name else "Live trading is off.")
+                                  f"`{name}` — {ALL[name].description}" if name else "Live trading is off.", GREEN)
         elif sub == "dry" and arg in ("on", "off"):
             self.dry = arg == "on"
             self.store.put("dry_run", self.dry)
             await self.update_presence()
             reply = self.card(f"✅ Dry run {arg}",
-                              "Live trades are simulated and sent to you by DM." if self.dry else "Live trades are real.")
+                              "Live trades are simulated and sent to you by DM." if self.dry else "Live trades are real.",
+                              GREEN)
         elif sub == "paper" and arg in ("on", "off"):
             self.paper = arg == "on"
             self.store.put("paper_trading", self.paper)
             reply = self.card(f"✅ Paper trading {arg}",
                               "All strategies run on paper." if self.paper
-                              else "Only the live strategy runs; market data is still logged.")
+                              else "Only the live strategy runs; market data is still logged.", GREEN)
         elif sub == "reset" and arg == "paper":
             live = None
             try:
@@ -519,13 +547,13 @@ class CarrotBot(discord.Client):
                 self.store.put(f"paper:{name}", Portfolio(cash=base).to_json())
             self.store.equity({name: base for name in ALL})
             source = "the live wallet's current value" if live else "the default (the wallet couldn't be read)"
-            reply = self.card("♻️ Paper portfolios reset", f"Every strategy starts at **{base:,.2f}**, {source}.")
+            reply = self.card("♻️ Paper portfolios reset", f"Every strategy starts at **{base:,.2f}**, {source}.", GREEN)
         elif sub == "update":
             code, out = await run_cmd("git", "pull", "--ff-only")
             if code != 0:
                 reply = self.card("❌ Update failed", f"```\n{out[-1500:]}\n```", RED)
             elif "Already up to date" in out:
-                reply = self.card("✅ Already up to date", f"Running {self.version}.")
+                reply = self.card("✅ Already up to date", f"Running {self.version}.", GREEN)
             else:
                 await send(embed=self.card("⬇️ Updating", "Installing and restarting; you'll get a DM when the bot is back."))
                 await run_cmd(sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt")
@@ -534,14 +562,15 @@ class CarrotBot(discord.Client):
         elif sub == "tick":
             await send(embed=self.card("⏱️ Running a tick…"))
             await self.run_tick()
-            reply = self.card("✅ Tick complete")
+            reply = self.card("✅ Tick complete", color=GREEN)
         elif sub == "say" and arg:
             text = msg.content.split(None, 2)[2]
             reply = self.card("🥕 Carroteh replied", f"`{text}`\n{quote(await self.ask(text), 1500)}")
         else:
             reply = self.card("🌿 Commands", HELP)
-        if isinstance(reply, tuple):   # embed with an attached image
-            await send(embed=reply[0], file=reply[1])
+        if isinstance(reply, tuple):   # an image, optionally with a short note
+            image, note = reply
+            await send(content=note, file=image)
         else:
             await send(embed=reply)
 
