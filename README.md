@@ -104,8 +104,8 @@ The current version is in the `VERSION` file, and each release is described in [
 
 Version numbers follow `major.minor.patch`:
 - **Major** (`v1` → `v2`): a large overhaul.
-- **Minor** (`v1.3` → `v1.4`): new features.
-- **Patch** (`v1.4` → `v1.4.1` → `v1.4.2`): small fixes, wording and documentation.
+- **Minor** (`v1.3` → `v1.4`): a new capability or a change to how trading works.
+- **Patch** (`v1.4` → `v1.4.1` → `v1.4.2`): display and wording changes, command output, documentation and fixes.
 
 Every change updates `VERSION` and adds an entry to `CHANGELOG.md`.
 
