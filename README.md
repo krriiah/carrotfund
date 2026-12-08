@@ -45,7 +45,7 @@ Only the owner (`OWNER_ID`) can use these. They work in any channel the bot can 
 |---|---|
 | `!cb status` | Live strategy and mode, paper trading, the market regime and rates, and AMO's meeting status and rate |
 | `!cb strats` | List the strategies, with the live one marked |
-| `!cb lb` | Leaderboard: your wallet on top, then strategies ranked one per line with return since the last reset and the change over the last tick (and last day, once there's a day of history) |
+| `!cb lb` | Leaderboard as an image: your wallet on top, then strategies ranked with return since the last reset, last tick and last day; the live strategy is highlighted |
 | `!cb live <name>` / `!cb live off` | Set or disable the live strategy |
 | `!cb dry on` / `!cb dry off` | **On:** live orders are simulated and sent to you by DM. **Off:** real trades |
 | `!cb paper on` / `!cb paper off` | Enable or disable paper simulation of the other strategies |
@@ -128,6 +128,7 @@ Every change updates `VERSION` and adds an entry to `CHANGELOG.md`.
 | `engine.py` | Paper portfolios, fees, currency interest |
 | `parsers.py` | Parsing of Carroteh replies |
 | `store.py` | SQLite storage |
+| `leaderboard_img.py` | Draws the leaderboard image |
 | `test_parsers.py` | Parser tests against recorded Carroteh output |
 | `setup.sh` | Server installation and service setup |
 | `VERSION`, `CHANGELOG.md` | Current version and release notes |

@@ -17,6 +17,10 @@ from discord.ext import tasks
 from dotenv import load_dotenv
 
 import alerts
+try:
+    import leaderboard_img
+except ImportError:   # Pillow not installed yet: fall back to the text leaderboard
+    leaderboard_img = None
 import parsers as P
 from engine import Ctx, Portfolio, accrue_fx, buy_qty, paper_execute, split_orders, STOCK_FEE, START_CASH
 from store import Store
@@ -441,6 +445,19 @@ class CarrotBot(discord.Client):
             rank = medals[i] if i < 3 else f"{i + 1}."
             name = f"__**{s}**__" if s == self.live else f"**{s}**"   # the live strategy is underlined
             lines.append(f"{rank} {name} **{pct(total[s])}** · {moves(s)}")
+        if leaderboard_img:
+            ranked = sorted((s for s in latest if s != "LIVE"), key=lambda s: -total[s])
+
+            def row(s):
+                ts, v = latest[s]
+                return {"name": s, "value": v, "total": total[s],
+                        "tick": change(s, ts, v, 600), "day": change(s, ts, v, 86400)}
+            png = leaderboard_img.render(row("LIVE") if "LIVE" in latest else None,
+                                         [row(s) for s in ranked], self.live, base, self.version)
+            embed = self.card("🌿 Leaderboard", None if self.paper else
+                              "*Paper trading is off, so strategies aren't updating (`!cb paper on`).*")
+            embed.set_image(url="attachment://leaderboard.png")
+            return embed, discord.File(png, filename="leaderboard.png")
         embed = self.card("🌿 Leaderboard", "\n".join(lines))
         embed.set_footer(text=f"Carrot Fund · {self.version} · returns since reset ({base:,.2f})")
         return embed
@@ -523,7 +540,10 @@ class CarrotBot(discord.Client):
             reply = self.card("🥕 Carroteh replied", f"`{text}`\n{quote(await self.ask(text), 1500)}")
         else:
             reply = self.card("🌿 Commands", HELP)
-        await send(embed=reply)
+        if isinstance(reply, tuple):   # embed with an attached image
+            await send(embed=reply[0], file=reply[1])
+        else:
+            await send(embed=reply)
 
 
 if __name__ == "__main__":
