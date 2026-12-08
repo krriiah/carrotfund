@@ -352,6 +352,8 @@ class CarrotBot(discord.Client):
             lines = [f"{'→ ' if s == self.live else '  '}{s:<18}{v:>10,.0f}  {100 * (v / START_CASH - 1):+7.1f}%" for s, v in rows]
             reply = (f"```\n  {'strategy':<18}{'value':>10}  {'return':>7}\n" + "\n".join(lines)
                      + f"\n```Returns are measured against {START_CASH:,.0f}. LIVE is the bot's real wallet.")
+            if not self.paper:
+                reply += " Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
         elif sub == "status":
             c = self.last_ctx
             market = (f"{c.regime} · inflation {c.inflation}%/day · policy {c.policy}%/day · "
@@ -387,6 +389,7 @@ class CarrotBot(discord.Client):
             self.store.db.execute("DELETE FROM state WHERE key LIKE 'paper:%' OR key LIKE 'paper_state:%'")
             self.store.db.execute("DELETE FROM equity WHERE strategy != 'LIVE'")
             self.store.db.commit()
+            self.store.equity({name: START_CASH for name in ALL})
             reply = f"Paper portfolios reset to {START_CASH:,.0f}. The live wallet and market data are unchanged."
         elif sub == "update":
             code, out = await run_cmd("git", "pull", "--ff-only")

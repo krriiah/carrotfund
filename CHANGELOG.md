@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.42
+- `!cb reset paper` shows every strategy at the starting balance immediately, instead of after the next tick.
+- `!cb lb` notes when paper trading is off.
+
 ## v1.41
 - Fee filter for `momentum`, `reversal`, `trend_3`, `sus_flip` and `volatility_chaser`: they only trade when the new position's signal beats the current one by more than `MIN_EDGE` (2 percentage points, about the round-trip fee). In a replay of past prices this cut their trade counts roughly in half.
 
