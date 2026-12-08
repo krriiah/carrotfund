@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.6
+- `!cb lb` is a green embed with a compact table that fits on mobile: short strategy names, value, return since reset, points vs LIVE, last tick and last day.
+
 ## v1.4.5
 - `!cb lb` shows, for each strategy, the total return since the last reset, the gap to LIVE in percentage points, and the return over the last tick and the last day.
 

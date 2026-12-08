@@ -34,6 +34,8 @@ TICK_DELAY = int(os.getenv("TICK_DELAY_SECONDS", "45"))
 REPLY_TIMEOUT = 25
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+EMBED_COLOR = 0x3FA34D   # leaf green, distinct from Carroteh's orange
+
 # Market ticks happen at :00, :20 and :40; the bot checks in shortly after each.
 TICK_TIMES = [dt.time(h, m, TICK_DELAY % 60, tzinfo=dt.timezone.utc) for h in range(24) for m in (0, 20, 40)]
 
@@ -351,38 +353,47 @@ class CarrotBot(discord.Client):
         self.store.put("amo_status", status)
 
     # ---------- Leaderboard ----------
-    def leaderboard(self):
-        db = self.store.db
-        latest = db.execute(
-            "SELECT strategy, ts, value FROM equity e WHERE ts = (SELECT MAX(ts) FROM equity WHERE strategy = e.strategy)"
-        ).fetchall()
-        if not latest:
-            return "No data yet; the leaderboard fills in after the next tick."
+    SHORT = {"equal_weight": "eq_wt", "equal_rebalance": "eq_rebal", "dip_buyer": "dip", "sus_cycle": "sus_cyc",
+             "regime_rotation": "regime", "amo_carry": "amo", "momentum": "momentum", "reversal": "reversal",
+             "trend_3": "trend_3", "sus_flip": "sus_flip", "volatility_chaser": "vol_chs", "LIVE": "LIVE"}
 
-        def value_at_or_before(strategy, ts):
+    def leaderboard(self):
+        """Compact table (fits Discord on mobile): value, return since reset, gap to LIVE,
+        change over the last tick and the last day."""
+        db, base = self.store.db, self.baseline
+
+        def value_at_or_before(name, ts):
             row = db.execute("SELECT value FROM equity WHERE strategy = ? AND ts <= ? ORDER BY ts DESC LIMIT 1",
-                             (strategy, ts)).fetchone()
+                             (name, ts)).fetchone()
             return row[0] if row else None
 
-        def pct(now, then):
-            return f"{100 * (now / then - 1):+.1f}%" if then else "—"
+        latest = db.execute("SELECT strategy, MAX(ts), value FROM equity GROUP BY strategy").fetchall()
+        if not latest:
+            return "No data yet; the leaderboard fills in after the next tick."  # plain text
+        total = {s: 100 * (v / base - 1) for s, _, v in latest}
+        live_total = total.get("LIVE")
 
-        base = self.baseline
-        live_total = next((v / base - 1 for s, _, v in latest if s == "LIVE"), None)
+        def pct(x):
+            return f"{x:+.1f}" if x is not None else "-"
+
+        def change(name, now_ts, now_value, seconds):
+            old = value_at_or_before(name, now_ts - seconds)
+            return 100 * (now_value / old - 1) if old else None
+
         rows = []
-        for s, ts, v in latest:
-            total = v / base - 1
-            vs_live = "—" if s == "LIVE" or live_total is None else f"{100 * (total - live_total):+.1f}"
-            tick = pct(v, value_at_or_before(s, ts - 600))       # the previous tick (ticks are 20 min apart)
-            day = pct(v, value_at_or_before(s, ts - 86400))
-            rows.append((total, f"{'→ ' if s == self.live else '  '}{s:<17}{v:>7,.0f}{100 * total:>+8.1f}%"
-                                f"{vs_live:>8}{tick:>8}{day:>8}"))
-        rows.sort(key=lambda r: -r[0])
-        header = f"  {'strategy':<17}{'value':>7}{'total':>9}{'vs LIVE':>8}{'1 tick':>8}{'1 day':>8}"
-        reply = "```\n" + header + "\n" + "\n".join(r for _, r in rows) + "\n```"
+        for s, ts, v in sorted(latest, key=lambda r: -total[r[0]]):
+            vs_live = None if s == "LIVE" or live_total is None else total[s] - live_total
+            rows.append(f"{'>' if s == self.live else ' '}{self.SHORT.get(s, s[:8]):<8}{v:>6,.0f}"
+                        f"{pct(total[s]):>6}{pct(vs_live):>6}{pct(change(s, ts, v, 600)):>6}"
+                        f"{pct(change(s, ts, v, 86400)):>6}")
+        header = f" {'strat':<8}{'val':>6}{'tot%':>6}{'vsLV':>6}{'tick%':>6}{'day%':>6}"
+        embed = discord.Embed(title="🌿 Carrot Fund · Leaderboard", color=EMBED_COLOR,
+                              description="```\n" + header + "\n" + "\n".join(rows) + "\n```",
+                              timestamp=dt.datetime.now(dt.timezone.utc))
         if not self.paper:
-            reply += "Paper trading is **off**, so paper strategies don't update (`!cb paper on`)."
-        return reply
+            embed.add_field(name="Paper trading is off", value="Paper strategies aren't updating · `!cb paper on`", inline=False)
+        embed.set_footer(text=f"{self.version} · > live · tot since reset ({base:,.2f}) · vsLV = pts vs LIVE")
+        return embed
 
     # ---------- Owner commands ----------
     async def owner_command(self, msg):
@@ -465,7 +476,10 @@ class CarrotBot(discord.Client):
             reply = "Carroteh replied:\n> " + (await self.ask(text))[:1500]
         else:
             reply = HELP
-        await msg.channel.send(reply)
+        if isinstance(reply, discord.Embed):
+            await msg.channel.send(embed=reply)
+        else:
+            await msg.channel.send(reply)
 
 
 if __name__ == "__main__":
