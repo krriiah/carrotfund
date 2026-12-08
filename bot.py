@@ -431,15 +431,16 @@ class CarrotBot(discord.Client):
 
         lines = []
         if "LIVE" in latest:
-            lines.append(f"💼 **Your wallet** **{pct(total['LIVE'])}** · {latest['LIVE'][1]:,.0f} · {moves('LIVE')}")
+            run_by = f" · run by __{self.live}__" if self.live else ""
+            lines.append(f"💼 **Your wallet** **{pct(total['LIVE'])}** · {latest['LIVE'][1]:,.0f} · {moves('LIVE')}{run_by}")
         if not self.paper:
             lines.append("*Paper trading is off, so the strategies below aren't updating (`!cb paper on`).*")
         lines.append("")
         medals = ["🥇", "🥈", "🥉"]
         for i, s in enumerate(sorted((s for s in latest if s != "LIVE"), key=lambda s: -total[s])):
-            rank = medals[i] if i < 3 else f"`{i + 1:>2}`"
-            live = " · *live*" if s == self.live else ""
-            lines.append(f"{rank} **{s}**{live} **{pct(total[s])}** · {moves(s)}")
+            rank = medals[i] if i < 3 else f"{i + 1}."
+            name = f"__**{s}**__" if s == self.live else f"**{s}**"   # the live strategy is underlined
+            lines.append(f"{rank} {name} **{pct(total[s])}** · {moves(s)}")
         embed = self.card("🌿 Leaderboard", "\n".join(lines))
         embed.set_footer(text=f"Carrot Fund · {self.version} · returns since reset ({base:,.2f})")
         return embed
