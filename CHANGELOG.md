@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.31
+- README: documented the version numbering scheme.
+
 ## v1.3
 - The bot's Discord status shows its version and live strategy (e.g. `v1.3 · equal_weight`), with "(dry run)" when live trades are simulated. Updates when the strategy or dry run setting changes.
 

@@ -94,6 +94,12 @@ bash carrot-bot/setup.sh     # installs and starts the service
 
 The current version is in the `VERSION` file, and each release is described in [CHANGELOG.md](CHANGELOG.md). `!cb status` and the startup DM show the running version.
 
+Version numbers:
+- **Feature changes** raise the version by 0.1: `v1.3` → `v1.4`.
+- **Very minor changes** (wording, documentation, small fixes) add a digit: `v1.3` → `v1.31` → `v1.32`.
+
+Every change updates `VERSION` and adds an entry to `CHANGELOG.md`.
+
 ## Limitations
 
 - **No buttons.** Bots cannot press Carroteh's buttons, so Treasury subscriptions, savings locks and deposits are not available.
