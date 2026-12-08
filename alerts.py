@@ -6,8 +6,8 @@ These are prompts to take a look, not trade recommendations.
 import time
 
 COOLDOWN_HOURS = 6
-BIG_DROP = -12.0      # % in one tick: the dip_buyer trigger
-SUS_BUY_ZONE = 6.0    # SUS at or below this: the sus_cycle buy zone
+BIG_DROP = -12.0      # % in one tick: the dip trigger
+SUS_BUY_ZONE = 6.0    # SUS at or below this: the sus_cyc buy zone
 
 
 def find(ctx) -> list[tuple[str, str, str]]:
