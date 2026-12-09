@@ -12,7 +12,7 @@ BG, AMBER, TEXT, DIM, RULE = (8, 8, 6), (255, 176, 0), (220, 220, 210), (110, 11
 GREEN, RED, BAR_G, BAR_R, LIVE_BG = (0, 230, 118), (255, 82, 82), (0, 170, 90), (200, 60, 60), (40, 30, 0)
 S = 2           # render at 2x for sharpness
 PAD = 16
-WIDTH = 540     # every image gets the same width, so Discord shows their text at the same size
+WIDTH = 600     # every image gets the same width, so Discord shows their text at the same size
 
 
 def _font(bold=False, size=13):
@@ -78,28 +78,47 @@ def leaderboard(wallet, rows, live, baseline, version):
     num_w = _tw("+100.0%", FB) + 14
     bar_half = 42
     x_zero = PAD + name_w + 16 + bar_half
-    x_tot = x_zero + bar_half + 10 + num_w
+    val_w = _tw("10,000", F) + 14
+    x_val = x_zero + bar_half + 10 + val_w
+    x_tot = x_val + num_w
     x_tick = x_tot + num_w
     x_day = x_tick + num_w
     W = (x_day if show_day else x_tick) + PAD
     if W < WIDTH:   # widen to the common width, keeping the numbers against the right edge
         shift = WIDTH - W
-        x_zero, x_tot, x_tick, x_day, W = x_zero + shift / 2, x_tot + shift, x_tick + shift, x_day + shift, WIDTH
+        x_zero, x_val, x_tot, x_tick, x_day, W = (x_zero + shift / 2, x_val + shift, x_tot + shift,
+                                                  x_tick + shift, x_day + shift, WIDTH)
     top = 104
     c = Canvas(W, top + len(rows) * RH + 44)
     c.header("CARROT FUND <LEADERBOARD>", "SINCE RESET")
 
     def numbers(r, y, bold_total=True):
+        c.text(x_val, y, f"{r['value']:,.0f}", F, TEXT, "rs")
         c.text(x_tot, y, pct(r["total"]), FB if bold_total else F, color(r["total"]), "rs")
         c.text(x_tick, y, pct(r["tick"]), F, color(r["tick"]), "rs")
         if show_day:
             c.text(x_day, y, pct(r["day"]), F, color(r["day"]), "rs")
 
+    maxabs = max([abs(r["total"]) for r in rows] + ([abs(wallet["total"])] if wallet else []) + [5.0])
+    # full bar = at least ±2%, so small moves stay visible
+
+    def draw_bar(total, cy, thick=9):
+        length = abs(total) / maxabs * bar_half
+        y0, y1 = cy - thick / 2, cy + thick / 2
+        if total > 0.05:
+            c.rect(x_zero, y0, x_zero + max(length, 2), y1, BAR_G, r=2)
+        elif total < -0.05:
+            c.rect(x_zero - max(length, 2), y0, x_zero, y1, BAR_R, r=2)
+        else:
+            c.rect(x_zero - 1, y0, x_zero + 1, y1, DIM)
+
     if wallet:
+        c.line(x_zero, 36, x_zero, 60, RULE)
+        draw_bar(wallet["total"], 47, thick=11)
         c.text(PAD, 52, "WALLET", FB, AMBER)
-        c.text(PAD + _tw("WALLET ", FB) + 6, 52, f"{wallet['value']:,.0f} CRT", F, TEXT)
         numbers(wallet, 52)
     c.text(PAD, 86, " #  STRATEGY", FB, AMBER)
+    c.text(x_val, 86, "VALUE", FB, AMBER, "rs")
     c.text(x_tot, 86, "TOTAL", FB, AMBER, "rs")
     c.text(x_tick, 86, "TICK", FB, AMBER, "rs")
     if show_day:
@@ -107,7 +126,6 @@ def leaderboard(wallet, rows, live, baseline, version):
     c.line(PAD, 94, W - PAD, 94, AMBER)
     c.line(x_zero, top, x_zero, top + len(rows) * RH, RULE)
 
-    maxabs = max([abs(r["total"]) for r in rows] + [5.0])   # full bar = at least ±5%, so tiny moves look tiny
     for i, (r, label) in enumerate(zip(rows, labels)):
         y = top + i * RH
         mid = y + RH / 2 + 4
@@ -115,14 +133,7 @@ def leaderboard(wallet, rows, live, baseline, version):
         if is_live:
             c.rect(PAD - 6, y + 1, W - PAD + 6, y + RH - 1, LIVE_BG)
         c.text(PAD, mid, label, FB if is_live else F, AMBER if is_live else TEXT)
-        length = abs(r["total"]) / maxabs * bar_half
-        y0, y1 = y + (RH - 9) / 2, y + (RH + 9) / 2
-        if r["total"] > 0.05:
-            c.rect(x_zero, y0, x_zero + max(length, 2), y1, BAR_G, r=2)
-        elif r["total"] < -0.05:
-            c.rect(x_zero - max(length, 2), y0, x_zero, y1, BAR_R, r=2)
-        else:
-            c.rect(x_zero - 1, y0, x_zero + 1, y1, DIM)
+        draw_bar(r["total"], y + RH / 2)
         numbers(r, mid)
     foot = f"* LIVE  ·  RESET AT {baseline:,.2f}  ·  {version.upper()}"
     return c.png(foot)
