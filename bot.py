@@ -60,6 +60,11 @@ HELP = """**Info**
 `!cb say <cmd>` — send a Carroteh command
 `!cb update` — update and restart"""
 
+# Commands anyone in the server can use; everything else is owner-only.
+PUBLIC = {"lb", "status", "strats", "help"}
+PUBLIC_HELP = HELP.split("**Settings**")[0].strip()
+PUBLIC_COOLDOWN = 10  # seconds between commands from the same non-owner
+
 
 def read_version() -> str:
     try:
@@ -112,6 +117,7 @@ class CarrotBot(discord.Client):
         self.store = Store()
         self.migrate_names()
         self.cmd_lock = asyncio.Lock()
+        self.cooldowns = {}   # user id -> time of their last public command
         self.tick_lock = asyncio.Lock()
         self.channel = None
         self.live = resolve(self.store.get("live_strategy", os.getenv("LIVE_STRATEGY", "equal_weight")))
@@ -456,8 +462,8 @@ class CarrotBot(discord.Client):
             warning = P.amo_warning(text)
             if warning:
                 await self.on_amo_warning(warning)
-        elif msg.author.id == OWNER_ID and msg.content.startswith("!cb"):
-            await self.owner_command(msg)
+        elif msg.content.startswith("!cb") and not msg.author.bot:
+            await self.command(msg, owner=msg.author.id == OWNER_ID)
 
     async def on_amo_warning(self, status):
         last = self.store.get("amo_status", "clear")
@@ -533,12 +539,21 @@ class CarrotBot(discord.Client):
         embed.set_footer(text=f"Carrot Fund · {self.version} · returns since reset ({base:,.2f})")
         return embed
 
-    # ---------- Owner commands ----------
-    async def owner_command(self, msg):
+    # ---------- Commands ----------
+    async def command(self, msg, owner):
         parts = msg.content.split()
         sub = parts[1] if len(parts) > 1 else "help"
         arg = parts[2] if len(parts) > 2 else None
         send = msg.channel.send
+
+        if not owner:
+            now = time.time()
+            if now - self.cooldowns.get(msg.author.id, 0) < PUBLIC_COOLDOWN:
+                return
+            self.cooldowns[msg.author.id] = now
+            if sub not in PUBLIC or sub == "help":
+                await send(embed=self.card("🌿 Commands", PUBLIC_HELP))
+                return
 
         if sub == "lb":
             reply = self.leaderboard()

@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.6.0
+- Anyone in the server can use `!cb lb`, `!cb status` and `!cb strats`, limited to one command every 10 seconds per person. For them, `!cb` or `!cb help` lists just those three. Settings, trades, `say`, `tick`, `reset` and `update` stay owner-only.
+
 ## v1.5.6
 - A single missed reply no longer pauses the bot. If Carroteh's answer doesn't come through in time, the bot looks for it in the channel and waits once more before deciding Carroteh is down. Commands are never re-sent, so a trade can't go through twice.
 - The "Carroteh isn't responding" DM names the command that went unanswered.
