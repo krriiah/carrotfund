@@ -12,6 +12,7 @@ BG, AMBER, TEXT, DIM, RULE = (8, 8, 6), (255, 176, 0), (220, 220, 210), (110, 11
 GREEN, RED, BAR_G, BAR_R, LIVE_BG = (0, 230, 118), (255, 82, 82), (0, 170, 90), (200, 60, 60), (40, 30, 0)
 S = 2           # render at 2x for sharpness
 PAD = 16
+WIDTH = 540     # every image gets the same width, so Discord shows their text at the same size
 
 
 def _font(bold=False, size=13):
@@ -81,6 +82,9 @@ def leaderboard(wallet, rows, live, baseline, version):
     x_tick = x_tot + num_w
     x_day = x_tick + num_w
     W = (x_day if show_day else x_tick) + PAD
+    if W < WIDTH:   # widen to the common width, keeping the numbers against the right edge
+        shift = WIDTH - W
+        x_zero, x_tot, x_tick, x_day, W = x_zero + shift / 2, x_tot + shift, x_tick + shift, x_day + shift, WIDTH
     top = 104
     c = Canvas(W, top + len(rows) * RH + 44)
     c.header("CARROT FUND <LEADERBOARD>", "SINCE RESET")
@@ -128,7 +132,7 @@ def status(items, version):
     """items: list of (label, value, value_color) rows; value_color None = normal text."""
     RH = 24
     label_w = max(_tw(l, FB) for l, _, _ in items) + 24
-    W = max(380, PAD + label_w + max(_tw(v) for _, v, _ in items) + PAD)
+    W = max(WIDTH, PAD + label_w + max(_tw(v) for _, v, _ in items) + PAD)
     c = Canvas(W, 44 + len(items) * RH + 8)
     c.header("CARROT FUND <STATUS>", version.upper())
     for i, (label, value, col) in enumerate(items):
@@ -149,7 +153,7 @@ def strategies(items, live, note):
     RH = 26
     tag_w = max(_tw(k, f_tag) for _, k, _ in items) + 26
     name_w = max(_tw(n.upper() + (" *" if n == live else ""), FB) for n, _, _ in items) + 20
-    W = PAD * 2 + tag_w + name_w + max(_tw(d) for _, _, d in items) + 10
+    W = max(WIDTH, PAD * 2 + tag_w + name_w + max(_tw(d) for _, _, d in items) + 10)
     H = 44 + 30 + len(items) * RH + 36
     c = Canvas(W, H)
     c.header("CARROT FUND <STRATEGIES>", "* LIVE")
