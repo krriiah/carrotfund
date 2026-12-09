@@ -222,9 +222,26 @@ class CarrotBot(discord.Client):
             def check(m):
                 if m.channel.id != CHANNEL_ID or m.author.id != CARROTEH_ID:
                     return False
-                return m.reference is None or m.reference.message_id == sent.id
+                if m.reference is None or m.reference.message_id == sent.id:
+                    return True
+                print(f"Ignored a Carroteh message replying to {m.reference.message_id}, not {cmd} ({sent.id})")
+                return False
 
-            msg = await self.wait_for("message", check=check, timeout=REPLY_TIMEOUT)
+            # Never re-send: a repeated trade command would trade twice. If the live reply event
+            # doesn't arrive in time, look for the reply in the channel instead, then wait once more.
+            msg = None
+            for attempt in range(2):
+                try:
+                    msg = await self.wait_for("message", check=check, timeout=REPLY_TIMEOUT)
+                    break
+                except asyncio.TimeoutError:
+                    msg = await self.find_reply(sent, check)
+                    if msg:
+                        print(f"Reply to {cmd} missed live; found it in channel history")
+                        break
+                    print(f"No reply to {cmd} after {REPLY_TIMEOUT * (attempt + 1)}s")
+            if msg is None:
+                raise asyncio.TimeoutError(cmd)
             await asyncio.sleep(1.5)  # embeds can arrive shortly after the message
             try:
                 msg = await self.channel.fetch_message(msg.id)
@@ -234,6 +251,16 @@ class CarrotBot(discord.Client):
             self.store.raw(cmd, text)
             await asyncio.sleep(1.0)  # pace commands
             return text
+
+    async def find_reply(self, sent, check):
+        """Look through the channel for a reply to `sent` that the live event stream missed."""
+        try:
+            async for m in self.channel.history(after=sent, limit=25, oldest_first=True):
+                if check(m):
+                    return m
+        except discord.HTTPException as e:
+            print("History lookup failed:", e)
+        return None
 
     # ---------- Tick ----------
     @tasks.loop(time=TICK_TIMES)
@@ -258,10 +285,12 @@ class CarrotBot(discord.Client):
                 if self.store.get("carroteh_down"):
                     self.store.put("carroteh_down", False)
                     await self.dm(self.card("☀️ Carroteh is back", "Resuming normal ticks.", GREEN))
-            except asyncio.TimeoutError:
+            except asyncio.TimeoutError as e:
                 if not self.store.get("carroteh_down"):
+                    waited = f"No reply to `{e}` in {REPLY_TIMEOUT * 2}s. " if str(e) else ""
                     await self.dm(self.card("⚠️ Carroteh isn't responding",
-                                            "Pausing; I'll try again once an hour and resume when it answers.", RED))
+                                            waited + "Pausing; I'll try again once an hour and resume when it answers.",
+                                            RED))
                 self.store.put("carroteh_down", True)
                 self.store.put("sleep_until", now + 3600)
             except Exception as e:  # keep the loop running

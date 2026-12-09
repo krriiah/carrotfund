@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.6
+- A single missed reply no longer pauses the bot. If Carroteh's answer doesn't come through in time, the bot looks for it in the channel and waits once more before deciding Carroteh is down. Commands are never re-sent, so a trade can't go through twice.
+- The "Carroteh isn't responding" DM names the command that went unanswered.
+
 ## v1.5.5
 - Overnight, the bot stops posting commands after the closing bell and resumes at the opening bell. Emergency Meeting warnings in #market-news are still handled while it sleeps.
 - If Carroteh stops replying, the bot DMs once, pauses, retries once an hour (or as soon as Carroteh posts anywhere the bot can see), and DMs once when it's back.
