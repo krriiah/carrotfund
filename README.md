@@ -39,7 +39,7 @@ The last five re-evaluate every tick but only trade when the signal beats the cu
 
 ## Commands
 
-Anyone in the server can use `!cb lb`, `!cb status` and `!cb strats` (one command every 10 seconds per person); `!cb` or `!cb help` shows them those three. Every other command is owner-only (`OWNER_ID`). They work in any channel the bot can see, or in DMs.
+Anyone in the server can use `!cb lb`, `!cb status` and `!cb strats` (one command every 10 seconds per person); `!cb` or `!cb help` shows them those three. Every other command is limited to the owner (`OWNER_ID`) and anyone listed in `ADMIN_IDS`. They work in any channel the bot can see, or in DMs.
 
 | Command | Description |
 |---|---|
@@ -66,6 +66,7 @@ Copy `.env.example` to `.env` and fill it in:
 | `CHANNEL_ID` | Dedicated channel where the bot sends commands |
 | `CARROTEH_ID` | Carroteh's user ID |
 | `OWNER_ID` | Your user ID. You receive DMs and can use every `!cb` command |
+| `ADMIN_IDS` | Optional. Comma-separated user IDs who can also use every `!cb` command. DMs still go only to the owner |
 | `LIVE_STRATEGY` | Initial live strategy (default `equal_weight`) |
 | `DRY_RUN` | `1` to simulate live trades, `0` for real trades |
 | `PAPER_TRADING` | `1` to simulate the other strategies |

@@ -32,6 +32,8 @@ TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
 CARROTEH_ID = int(os.environ["CARROTEH_ID"])
 OWNER_ID = int(os.environ["OWNER_ID"])
+# Extra users with full command access (comma-separated user IDs). DMs still go to the owner only.
+ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip()}
 CMD_MARKET = os.getenv("CMD_MARKET", ">m")
 CMD_FX = os.getenv("CMD_FX", ">fx")
 CMD_PORTFOLIO = os.getenv("CMD_PORTFOLIO", ">p")
@@ -463,7 +465,7 @@ class CarrotBot(discord.Client):
             if warning:
                 await self.on_amo_warning(warning)
         elif msg.content.startswith("!cb") and not msg.author.bot:
-            await self.command(msg, owner=msg.author.id == OWNER_ID)
+            await self.command(msg, owner=msg.author.id == OWNER_ID or msg.author.id in ADMIN_IDS)
 
     async def on_amo_warning(self, status):
         last = self.store.get("amo_status", "clear")
