@@ -35,7 +35,7 @@ The last five re-evaluate every tick but only trade when the signal beats the cu
 
 **Trading assumptions:**
 - **Fees:** stock trades cost 1% each way, and currency trades 0.5% each way.
-- **Closed market:** no stock trades are placed while the market is closed, and holding-period timers pause.
+- **Closed market:** after the closing bell the bot stops posting commands until the opening bell; holding-period timers pause.
 
 ## Commands
 

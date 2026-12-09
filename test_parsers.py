@@ -48,6 +48,7 @@ CLOSED = """🏛️ **The Carrot Exchange**
 🌱 Expansion · inflation **0.46%** · policy **0.70%** · savings **0.55%** — per day"""
 c = P.parse_market(CLOSED)
 assert c is not None and c["open"] is False and c["prices"] == {} and c["regime"] == "Expansion"
+assert c["opens_at"] == 1796800000 and P.parse_market(MARKET)["opens_at"] is None
 c2 = P.parse_market(MARKET.replace("**Open**", "**Closed**"))
 assert c2["open"] is False and c2["prices"]["SUS"] == 34.07
 assert P.parse_market("random text") is None

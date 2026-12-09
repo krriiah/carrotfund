@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.5
+- Overnight, the bot stops posting commands after the closing bell and resumes at the opening bell. Emergency Meeting warnings in #market-news are still handled while it sleeps.
+- If Carroteh stops replying, the bot DMs once, pauses, retries once an hour (or as soon as Carroteh posts anywhere the bot can see), and DMs once when it's back.
+
 ## v1.5.4
 - `!cb lb`, `!cb status` and `!cb strats` reply with terminal-style images (JetBrains Mono, amber on black) that render the same on desktop and mobile. The leaderboard shows a bar per strategy and adds a DAY column once a day of history exists.
 - Text cards use matching colors: amber for information and alerts, green for things that went through, red for problems.

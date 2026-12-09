@@ -50,6 +50,7 @@ def parse_market(text: str) -> dict | None:
     pol = re.search(r"policy(?:\s*rate)?\s*([\-\d.]+)\s*%", t)
     sav = re.search(r"savings\s*([\-\d.]+)\s*%", t)
     is_open = bool(prices) and bool(re.search(r"\bOpen\b", t)) and not closed
+    opens = re.search(r"opening bell[^<\n]*<t:(\d+)", t)
     return {
         "prices": prices,
         "now": now,
@@ -58,6 +59,7 @@ def parse_market(text: str) -> dict | None:
         "policy": float(pol.group(1)) if pol else None,
         "savings": float(sav.group(1)) if sav else None,
         "open": is_open,
+        "opens_at": int(opens.group(1)) if opens and not is_open else None,
     }
 
 

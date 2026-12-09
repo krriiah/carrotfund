@@ -10,6 +10,7 @@ import datetime as dt
 import math
 import os
 import sys
+import time
 import traceback
 
 import discord
@@ -243,14 +244,26 @@ class CarrotBot(discord.Client):
     async def _wait_ready(self):
         await self.wait_until_ready()
 
-    async def run_tick(self):
+    async def run_tick(self, force=False):
+        """Run one tick. Stays quiet while the market is closed overnight, and while Carroteh
+        isn't responding (retrying once an hour), unless forced with !cb tick."""
         if self.tick_lock.locked():
+            return
+        now = time.time()
+        if not force and now < self.store.get("sleep_until", 0):
             return
         async with self.tick_lock:
             try:
                 await self._tick()
+                if self.store.get("carroteh_down"):
+                    self.store.put("carroteh_down", False)
+                    await self.dm(self.card("☀️ Carroteh is back", "Resuming normal ticks.", GREEN))
             except asyncio.TimeoutError:
-                await self.dm(self.card("⚠️ No reply from Carroteh", "This tick was skipped.", RED))
+                if not self.store.get("carroteh_down"):
+                    await self.dm(self.card("⚠️ Carroteh isn't responding",
+                                            "Pausing; I'll try again once an hour and resume when it answers.", RED))
+                self.store.put("carroteh_down", True)
+                self.store.put("sleep_until", now + 3600)
             except Exception as e:  # keep the loop running
                 traceback.print_exc()
                 await self.dm(self.card("⚠️ Tick error", f"`{type(e).__name__}: {e}`", RED))
@@ -260,6 +273,11 @@ class CarrotBot(discord.Client):
         if not m:
             await self.dm(self.card("⚠️ Couldn't read the market board",
                                     f"The `{CMD_MARKET}` reply is saved in the `raw` table.", RED))
+            return
+        if not m["open"] and m.get("opens_at") and m["opens_at"] > time.time():
+            # closed for the night: sleep until just after the opening bell
+            self.store.put("sleep_until", m["opens_at"] + TICK_DELAY)
+            self.store.put("regime", m["regime"])
             return
         fx = P.parse_fx(await self.ask(CMD_FX))
         self.store.market(m, fx)
@@ -402,6 +420,8 @@ class CarrotBot(discord.Client):
     async def on_message(self, msg: discord.Message):
         if msg.author.id == CARROTEH_ID:
             text = P.message_text(msg)
+            if self.store.get("carroteh_down"):   # Carroteh is talking again: retry on the next tick
+                self.store.put("sleep_until", 0)
             if msg.channel.id != CHANNEL_ID:   # announcements, e.g. #market-news
                 self.store.news(getattr(msg.channel, "name", str(msg.channel.id)), text)
             warning = P.amo_warning(text)
@@ -560,7 +580,7 @@ class CarrotBot(discord.Client):
                 return
         elif sub == "tick":
             await send(embed=self.card("⏱️ Running a tick…"))
-            await self.run_tick()
+            await self.run_tick(force=True)
             reply = self.card("✅ Tick complete", color=GREEN)
         elif sub == "say" and arg:
             text = msg.content.split(None, 2)[2]
