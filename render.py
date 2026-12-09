@@ -99,7 +99,7 @@ def leaderboard(wallet, rows, live, baseline, version):
         if show_day:
             c.text(x_day, y, pct(r["day"]), F, color(r["day"]), "rs")
 
-    maxabs = max([abs(r["total"]) for r in rows] + ([abs(wallet["total"])] if wallet else []) + [5.0])
+    maxabs = max([abs(r["total"]) for r in rows] + ([abs(wallet["total"])] if wallet else []) + [2.0])
     # full bar = at least ±2%, so small moves stay visible
 
     def draw_bar(total, cy, thick=9):
