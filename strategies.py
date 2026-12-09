@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 class Strategy:
     name = "base"
+    kind = ""          # HOLD, SIGNAL or TICK (shown in !cb strats)
     description = ""
 
     def decide(self, ctx, pf, st) -> list:
@@ -26,7 +27,8 @@ class Strategy:
 
 class AmoCarry(Strategy):
     name = "amo_carry"
-    description = "hold AMO for interest; sell at meeting warnings"
+    kind = "SIGNAL"
+    description = "AMO interest, exit on warnings"
 
     MIN_RATE = 1.5  # %/day; below this the interest doesn't cover the 1% round-trip spread
 
@@ -44,7 +46,8 @@ class AmoCarry(Strategy):
 
 class SusCycle(Strategy):
     name = "sus_cycle"
-    description = "buy SUS at 6 or below; sell at 40 and 48"
+    kind = "SIGNAL"
+    description = "buy SUS ≤6, sell 40 / 48"
 
     BUY_AT, CRASH_EXIT_ABOVE = 6.0, 12.0
     TIERS = ((40.0, 1 / 3), (48.0, 0.5))
@@ -73,7 +76,8 @@ class SusCycle(Strategy):
 
 class RegimeRotation(Strategy):
     name = "regime_rotation"
-    description = "CRT + SUS in expansions, HNK + FMR in recessions"
+    kind = "SIGNAL"
+    description = "switch stocks with the regime"
 
     def decide(self, ctx, pf, st):
         if not ctx.open or not ctx.regime or st.get("regime") == ctx.regime:
@@ -89,7 +93,8 @@ class RegimeRotation(Strategy):
 
 class DipBuyer(Strategy):
     name = "dip_buyer"
-    description = "buy 12%+ one-tick drops; sell at +10% or after 6h"
+    kind = "SIGNAL"
+    description = "buy 12%+ drops, sell +10% / 6h"
 
     DROP, TAKE_PROFIT, MAX_TICKS, MAX_POS = -12.0, 1.10, 18, 3
 
@@ -135,7 +140,8 @@ def equal_share_targets(prices: dict, budget: float) -> dict:
 
 class EqualWeight(Strategy):
     name = "equal_weight"
-    description = "buy all six evenly once, then hold"
+    kind = "HOLD"
+    description = "buy all six evenly, hold"
 
     def decide(self, ctx, pf, st):
         if st.get("done") or not ctx.open or not ctx.prices:
@@ -149,7 +155,8 @@ class EqualWeight(Strategy):
 
 class EqualRebalance(Strategy):
     name = "equal_rebalance"
-    description = "equal_weight, re-evened once a day if needed"
+    kind = "HOLD"
+    description = "equal_weight, re-evened daily"
 
     DRIFT = 10.0  # percentage points away from the equal share that triggers a rebalance
 
@@ -212,7 +219,8 @@ def switch_if_worth_it(pf, scores, min_edge=MIN_EDGE):
 
 class Momentum(Strategy):
     name = "momentum"
-    description = "all-in on the tick's biggest gainer"
+    kind = "TICK"
+    description = "all-in on top gainer"
 
     def decide(self, ctx, pf, st):
         if not ctx.open:
@@ -222,7 +230,8 @@ class Momentum(Strategy):
 
 class Reversal(Strategy):
     name = "reversal"
-    description = "all-in on the tick's biggest loser"
+    kind = "TICK"
+    description = "all-in on top loser"
 
     def decide(self, ctx, pf, st):
         if not ctx.open:
@@ -232,7 +241,8 @@ class Reversal(Strategy):
 
 class Trend3(Strategy):
     name = "trend_3"
-    description = "all-in on the 3-tick leader"
+    kind = "TICK"
+    description = "all-in on 3-tick leader"
 
     LOOKBACK = 3
 
@@ -251,7 +261,8 @@ class Trend3(Strategy):
 
 class SusFlip(Strategy):
     name = "sus_flip"
-    description = "hold SUS after up ticks, cash after down ticks"
+    kind = "TICK"
+    description = "SUS after up ticks, cash after down"
 
     def decide(self, ctx, pf, st):
         move = ctx.now.get("SUS")
@@ -267,7 +278,8 @@ class SusFlip(Strategy):
 
 class VolatilityChaser(Strategy):
     name = "volatility_chaser"
-    description = "split between the two biggest movers"
+    kind = "TICK"
+    description = "two biggest movers"
 
     SLOTS = 2
 

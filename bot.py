@@ -497,10 +497,9 @@ class CarrotBot(discord.Client):
             reply = (discord.File(self.status_image(), filename="status.png"), None) if render \
                 else self.card("🌿 Status", self.status_text())
         elif sub == "strats":
-            note = ("Fast strategies (momentum, reversal, trend_3, sus_flip, volatility_chaser) "
-                    "only trade when the move beats the ~2% fee.")
+            note = "TICK strategies only trade when the move beats the ~2% fee"
             if render:
-                png = render.strategies([(n, s.description) for n, s in ALL.items()], self.live, note)
+                png = render.strategies([(n, s.kind, s.description) for n, s in ALL.items()], self.live, note)
                 reply = (discord.File(png, filename="strategies.png"), None)
             else:
                 reply = self.card("🌿 Strategies", "\n".join(

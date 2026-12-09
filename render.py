@@ -4,7 +4,6 @@ Black background, amber headers, green/red numbers, JetBrains Mono (bundled in f
 """
 import io
 import os
-import textwrap
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -141,27 +140,37 @@ def status(items, version):
     return c.png()
 
 
+TYPE_COLORS = {"HOLD": (96, 165, 250), "SIGNAL": (192, 132, 252), "TICK": (251, 146, 60)}
+
+
 def strategies(items, live, note):
-    """items: list of (name, description)."""
-    RH, wrap = 18, 46
-    blocks = []
-    for i, (name, desc) in enumerate(items):
-        lines = textwrap.wrap(desc, wrap)
-        blocks.append((f"{i + 1:>2}. {name.upper()}" + (" *" if name == live else ""), lines, name == live))
-    note_lines = textwrap.wrap(note, wrap + 4)
-    W = max(PAD * 2 + max(_tw(b[0], FB) for b in blocks), PAD * 2 + _tw("x" * (wrap + 4), F_SMALL) + 32, 380)
-    H = 44 + sum(RH + len(b[1]) * 15 + 8 for b in blocks) + len(note_lines) * 14 + 16
+    """items: list of (name, kind, rule). Table with outlined TYPE tags; the live strategy is highlighted."""
+    f_tag = _font(True, 12)
+    RH = 26
+    tag_w = max(_tw(k, f_tag) for _, k, _ in items) + 26
+    name_w = max(_tw(n.upper() + (" *" if n == live else ""), FB) for n, _, _ in items) + 20
+    W = PAD * 2 + tag_w + name_w + max(_tw(d) for _, _, d in items) + 10
+    H = 44 + 30 + len(items) * RH + 36
     c = Canvas(W, H)
     c.header("CARROT FUND <STRATEGIES>", "* LIVE")
-    y = 50
-    for label, lines, is_live in blocks:
-        h = RH + len(lines) * 15 + 8
+    x_name, x_rule = PAD + tag_w, PAD + tag_w + name_w
+    c.text(PAD, 66, "TYPE", FB, AMBER)
+    c.text(x_name, 66, "STRATEGY", FB, AMBER)
+    c.text(x_rule, 66, "RULE", FB, AMBER)
+    c.line(PAD, 74, W - PAD, 74, AMBER)
+    y = 74
+    for name, kind, rule in items:
+        mid = y + RH / 2 + 8
+        is_live = name == live
         if is_live:
-            c.rect(PAD - 6, y - 14, W - PAD + 6, y + h - 16, LIVE_BG)
-        c.text(PAD, y, label, FB, AMBER if is_live else TEXT)
-        for j, line in enumerate(lines):
-            c.text(PAD + 32, y + 16 + j * 15, line, F_SMALL, DIM)
-        y += h
-    for j, line in enumerate(note_lines):
-        c.text(PAD, y + 4 + j * 14, line, F_SMALL, AMBER)
+            c.rect(PAD - 6, y + 4, W - PAD + 6, y + RH + 4, LIVE_BG)
+        col = TYPE_COLORS.get(kind, DIM)
+        tw = _tw(kind, f_tag)
+        c.d.rounded_rectangle([PAD * S, (mid - 14) * S, (PAD + tw + 14) * S, (mid + 4) * S],
+                              radius=4 * S, outline=col, width=3)
+        c.text(PAD + 7, mid - 1, kind, f_tag, col)
+        c.text(x_name, mid, name.upper() + (" *" if is_live else ""), FB, AMBER if is_live else TEXT)
+        c.text(x_rule, mid, rule, F, AMBER if is_live else (190, 190, 180))
+        y += RH
+    c.text(PAD, H - 14, note, F_SMALL, DIM)
     return c.png()
