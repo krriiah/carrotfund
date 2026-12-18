@@ -3,7 +3,10 @@
 Black background, amber headers, green/red numbers, JetBrains Mono (bundled in fonts/, SIL OFL).
 """
 import io
+import math
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -69,27 +72,31 @@ def _tw(t, font=F):
     return ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(t, font=font) / S
 
 
-def leaderboard(wallet, rows, live, baseline, version):
-    """wallet: dict(value, total, tick, day) or None; rows: ranked list of dict(name, total, tick, day)."""
+def leaderboard(wallet, rows, live, baseline, version, history=None, kinds=None):
+    """wallet: dict(value, total, tick, day) or None; rows: ranked list of dict(name, total, tick, day).
+    history: optional {name: [(ts, value), ...]} ("LIVE" for the wallet) drawn as a chart under the table;
+    kinds: {name: TYPE} to colour the chart lines like the strategy TYPE tags."""
     show_day = any(r["day"] is not None for r in rows + ([wallet] if wallet else []))
     RH = 26
     labels = [f"{i + 1:>2}. {r['name'].upper()}" + (" *" if r["name"] == live else "") for i, r in enumerate(rows)]
     name_w = max([_tw(l, FB) for l in labels] + [_tw("#  STRATEGY", FB)])
     num_w = _tw("+100.0%", FB) + 14
-    bar_half = 42
-    x_zero = PAD + name_w + 16 + bar_half
+    bar_neg, bar_pos = 16, 68    # short space for losses, longer for gains
+    x_zero = PAD + name_w + 10 + bar_neg
     val_w = _tw("10,000", F) + 14
-    x_val = x_zero + bar_half + 10 + val_w
+    x_val = x_zero + bar_pos + 10 + val_w
     x_tot = x_val + num_w
     x_tick = x_tot + num_w
     x_day = x_tick + num_w
     W = (x_day if show_day else x_tick) + PAD
     if W < WIDTH:   # widen to the common width, keeping the numbers against the right edge
         shift = WIDTH - W
-        x_zero, x_val, x_tot, x_tick, x_day, W = (x_zero + shift / 2, x_val + shift, x_tot + shift,
-                                                  x_tick + shift, x_day + shift, WIDTH)
+        bar_pos += shift   # bars stay next to the names; gains get the extra room
+        x_val, x_tot, x_tick, x_day, W = x_val + shift, x_tot + shift, x_tick + shift, x_day + shift, WIDTH
     top = 104
-    c = Canvas(W, top + len(rows) * RH + 44)
+    table_h = top + len(rows) * RH + 44
+    chart_h = CHART_H if history and len(_chart_times(history)) >= 2 else 0
+    c = Canvas(W, table_h + chart_h)
     c.header("CARROT FUND <LEADERBOARD>", "SINCE RESET")
 
     def numbers(r, y, bold_total=True):
@@ -99,11 +106,12 @@ def leaderboard(wallet, rows, live, baseline, version):
         if show_day:
             c.text(x_day, y, pct(r["day"]), F, color(r["day"]), "rs")
 
-    maxabs = max([abs(r["total"]) for r in rows] + ([abs(wallet["total"])] if wallet else []) + [2.0])
-    # full bar = at least ±2%, so small moves stay visible
+    totals = [r["total"] for r in rows] + ([wallet["total"]] if wallet else [])
+    # one scale for gains and losses; a full gain bar is at least +2% so small moves stay visible
+    scale = min(bar_pos / max(max(totals), 2.0), bar_neg / max(-min(totals), 0.01))
 
     def draw_bar(total, cy, thick=9):
-        length = abs(total) / maxabs * bar_half
+        length = abs(total) * scale
         y0, y1 = cy - thick / 2, cy + thick / 2
         if total > 0.05:
             c.rect(x_zero, y0, x_zero + max(length, 2), y1, BAR_G, r=2)
@@ -135,8 +143,103 @@ def leaderboard(wallet, rows, live, baseline, version):
         c.text(PAD, mid, label, FB if is_live else F, AMBER if is_live else TEXT)
         draw_bar(r["total"], y + RH / 2)
         numbers(r, mid)
+    if chart_h:
+        _chart(c, history, kinds or {}, rows, live, baseline, top + len(rows) * RH + 16, W)
     foot = f"* LIVE  ·  RESET AT {baseline:,.2f}  ·  {version.upper()}"
     return c.png(foot)
+
+
+CHART_H = 250
+
+
+def _chart_times(history):
+    return sorted({ts for name, pts in history.items() if name != "LIVE" for ts, _ in pts})
+
+
+def _chart(c, history, kinds, rows, live, baseline, y_top, W):
+    """Every strategy's value since the reset, one point per tick (log scale), coloured by TYPE.
+    Lines end in their leaderboard rank; the live strategy is amber and the wallet is white."""
+    times = _chart_times(history)
+    index = {ts: i for i, ts in enumerate(times)}
+    rank = {r["name"]: i + 1 for i, r in enumerate(rows)}
+    c.text(PAD, y_top + 12, "SINCE RESET · EVERY TICK · LOG SCALE", FB, AMBER)
+    x0, x1 = PAD + 44, W - PAD - 26
+    y0, y1 = y_top + 26, y_top + CHART_H - 36
+
+    def series(name):
+        pts = history.get(name, [])
+        if name == "LIVE":   # the wallet is logged at its own times: place it on the nearest tick
+            out = {}
+            for ts, v in pts:
+                if ts >= times[0] - 600:
+                    i = min(range(len(times)), key=lambda k: abs(times[k] - ts))
+                    out[i] = v
+            return sorted(out.items())
+        return [(index[ts], v) for ts, v in pts if ts in index]
+
+    lines = {n: series(n) for n in history}
+    lines = {n: [(i, math.log(max(v, 1e-9) / baseline)) for i, v in pts] for n, pts in lines.items() if pts}
+    if not lines:
+        return
+    lo = min(min(v for _, v in pts) for pts in lines.values())
+    hi = max(max(v for _, v in pts) for pts in lines.values())
+    lo, hi = min(lo, -0.02), max(hi, 0.02)
+    pad = (hi - lo) * 0.06
+    lo, hi = lo - pad, hi + pad
+    n = max(len(times) - 1, 1)
+    X = lambda i: x0 + (x1 - x0) * i / n
+    Y = lambda v: y1 - (y1 - y0) * (v - lo) / (hi - lo)
+
+    # gridlines at round percentages
+    candidates = [-99, -95, -90, -75, -50, -25, -10, 10, 25, 50, 100, 200, 400, 1000, 2000, 5000, 10000, 50000]
+    marks = [0]
+    for m in sorted(candidates, key=abs):   # nearest to 0 first, skipping any too close to one already drawn
+        y = math.log(1 + m / 100)
+        if lo < y < hi and all(abs(Y(y) - Y(math.log(1 + k / 100))) >= 22 for k in marks):
+            marks.append(m)
+    for m in marks:
+        y = Y(math.log(1 + m / 100))
+        c.line(x0, y, x1, y, AMBER if m == 0 else RULE)
+        label = "0%" if m == 0 else (f"{m:+,}%" if abs(m) < 1000 else f"+{m // 1000}k%")
+        c.text(x0 - 6, y + 4, label, F_SMALL, AMBER if m == 0 else DIM, "rs")
+    # one label per trading day
+    et = ZoneInfo("America/New_York")
+    starts, last_day = [], None
+    for i, ts in enumerate(times):
+        day = datetime.fromtimestamp(ts, et).strftime("%b %d").upper()
+        if day != last_day:
+            starts.append((i, day))
+            last_day = day
+    for k, (i, day) in enumerate(starts):
+        if k + 1 < len(starts) and X(starts[k + 1][0]) - X(i) < 60:
+            continue   # too little of this day to fit its label
+        c.line(X(i), y0, X(i), y1, RULE)
+        c.text(X(i) + 3, y1 + 14, day, F_SMALL, DIM)
+
+    def col(name):
+        if name == "LIVE":
+            return TEXT
+        if name == live:
+            return AMBER
+        return TYPE_COLORS.get(kinds.get(name), DIM)
+
+    order = sorted(lines, key=lambda nm: (nm == "LIVE", nm == live))   # wallet and live strategy on top
+    for name in order:
+        pts = [(X(i), Y(v)) for i, v in lines[name]]
+        width = 2 if name in ("LIVE", live) else 1
+        if len(pts) > 1:
+            c.d.line([(x * S, y * S) for x, y in pts], fill=col(name), width=width * S, joint="curve")
+    # rank labels at the right edge, nudged apart so they don't overlap
+    ends = sorted(((Y(lines[nm][-1][1]), nm) for nm in lines), key=lambda e: e[0])
+    gap = 11
+    placed = []
+    for y, _ in ends:
+        placed.append(max(y, placed[-1] + gap) if placed else y)
+    for k in range(len(placed) - 1, -1, -1):   # then push back up so nothing falls below the chart
+        limit = y1 if k == len(placed) - 1 else placed[k + 1] - gap
+        placed[k] = min(placed[k], limit)
+    for y, (_, nm) in zip(placed, ends):
+        c.text(x1 + 6, y + 4, "W" if nm == "LIVE" else str(rank.get(nm, "?")), F_SMALL, col(nm))
 
 
 def status(items, version):
@@ -155,7 +258,8 @@ def status(items, version):
     return c.png()
 
 
-TYPE_COLORS = {"HOLD": (96, 165, 250), "SIGNAL": (192, 132, 252), "TICK": (251, 146, 60)}
+TYPE_COLORS = {"HOLD": (96, 165, 250), "SIGN": (192, 132, 252), "TICK": (251, 146, 60),
+               "MNKY": (150, 150, 140)}
 
 
 def strategies(items, live, note):

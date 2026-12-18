@@ -12,112 +12,19 @@ own persisted state (st), and returns a list of orders:
 Sells are executed before buys, and buy fractions apply to the cash available after
 the sells. Paper portfolios start with START_CASH (default 1,000).
 """
+import math
+import random
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 
 class Strategy:
     name = "base"
-    kind = ""          # HOLD, SIGNAL or TICK (shown in !cb strats)
+    kind = ""          # HOLD, SIGN, TICK or MNKY (shown in !cb strats)
     description = ""
 
     def decide(self, ctx, pf, st) -> list:
         return []
-
-
-class AmoCarry(Strategy):
-    name = "amo_carry"
-    kind = "SIGNAL"
-    description = "AMO interest, exit on warnings"
-
-    MIN_RATE = 1.5  # %/day; below this the interest doesn't cover the 1% round-trip spread
-
-    def decide(self, ctx, pf, st):
-        amo = ctx.fx.get("AMO")
-        if not amo:
-            return []
-        holding = pf.fx.get("AMO", 0) > 0
-        if amo["status"] != "clear":
-            return [("fxsell", "AMO", "all")] if holding else []
-        if not holding and amo["rate"] >= self.MIN_RATE and pf.cash > 50:
-            return [("fxbuy", "AMO", 0.98)]
-        return []
-
-
-class SusCycle(Strategy):
-    name = "sus_cycle"
-    kind = "SIGNAL"
-    description = "buy SUS ≤6, sell 40 / 48"
-
-    BUY_AT, CRASH_EXIT_ABOVE = 6.0, 12.0
-    TIERS = ((40.0, 1 / 3), (48.0, 0.5))
-
-    def decide(self, ctx, pf, st):
-        sus = ctx.prices.get("SUS")
-        if sus is None or not ctx.open:
-            return []
-        held = pf.shares.get("SUS", 0)
-        tiers = st.setdefault("tiers", [])
-        recession_started = ctx.regime == "Recession" and ctx.prev_regime not in (None, "Recession")
-        if held and recession_started and sus > self.CRASH_EXIT_ABOVE:
-            tiers.clear()
-            return [("sell", "SUS", "all")]
-        if not held and sus <= self.BUY_AT:
-            tiers.clear()
-            return [("buy", "SUS", 0.97)]
-        if held:
-            for level, frac in self.TIERS:
-                if sus >= level and level not in tiers:
-                    tiers.append(level)
-                    q = int(held * frac)
-                    return [("sell", "SUS", q)] if q else []
-        return []
-
-
-class RegimeRotation(Strategy):
-    name = "regime_rotation"
-    kind = "SIGNAL"
-    description = "switch stocks with the regime"
-
-    def decide(self, ctx, pf, st):
-        if not ctx.open or not ctx.regime or st.get("regime") == ctx.regime:
-            return []
-        want = ["HNK", "FMR"] if ctx.regime == "Recession" else ["CRT", "SUS"]
-        st["regime"] = ctx.regime
-        orders = [("sell", t, "all") for t, q in pf.shares.items() if q and t not in want]
-        missing = [t for t in want if not pf.shares.get(t)]
-        for i, t in enumerate(missing):
-            orders.append(("buy", t, 0.98 / (len(missing) - i)))
-        return orders
-
-
-class DipBuyer(Strategy):
-    name = "dip_buyer"
-    kind = "SIGNAL"
-    description = "buy 12%+ drops, sell +10% / 6h"
-
-    DROP, TAKE_PROFIT, MAX_TICKS, MAX_POS = -12.0, 1.10, 18, 3
-
-    def decide(self, ctx, pf, st):
-        if not ctx.open:
-            return []
-        pos = st.setdefault("pos", {})
-        orders = []
-        for t in list(pos):
-            if not pf.shares.get(t):
-                pos.pop(t)
-                continue
-            pos[t]["ticks"] += 1
-            if ctx.prices.get(t, 0) >= pos[t]["entry"] * self.TAKE_PROFIT or pos[t]["ticks"] >= self.MAX_TICKS:
-                orders.append(("sell", t, "all"))
-                pos.pop(t)
-        regime_changed = ctx.prev_regime is not None and ctx.regime != ctx.prev_regime
-        for t, chg in sorted(ctx.now.items(), key=lambda kv: kv[1]):
-            if (chg <= self.DROP and t not in pos and not pf.shares.get(t)
-                    and not regime_changed and len(pos) < self.MAX_POS):
-                orders.append(("buy", t, 1 / (self.MAX_POS - len(pos))))
-                pos[t] = {"entry": ctx.prices[t], "ticks": 0}
-        return orders
 
 
 def equal_share_targets(prices: dict, budget: float) -> dict:
@@ -186,11 +93,6 @@ class EqualRebalance(Strategy):
         return orders
 
 
-# A new position must beat the current one by this many percentage points before the bot trades:
-# about 1% fee to sell plus 1% to buy. Raise it for fewer, stronger trades; lower it for more.
-MIN_EDGE = 2.0
-
-
 def hold_only(pf, targets, budget_frac=0.99):
     """Orders that leave the portfolio holding exactly `targets` (equal split of cash for new ones).
     Positions already held in a target are kept as they are, to avoid paying fees to rebalance."""
@@ -201,121 +103,246 @@ def hold_only(pf, targets, budget_frac=0.99):
     return orders
 
 
-def switch_if_worth_it(pf, scores, min_edge=MIN_EDGE):
-    """Hold the single highest-scoring stock, but only trade when its score beats the current
-    holding's (or 0 when in cash) by more than min_edge."""
-    if not scores:
-        return []
-    best = max(scores, key=scores.get)
-    held = [t for t, q in pf.shares.items() if q]
-    current = held[0] if held else None
-    if best == current:
-        return []
-    current_score = scores.get(current, 0.0) if current else 0.0
-    if scores[best] - current_score <= min_edge:
-        return []
-    return hold_only(pf, [best])
+class FairValue(Strategy):
+    """Base for strategies that track each stock's fair value: a slow average of its log price
+    (half-life HALF_LIFE ticks) plus its typical tick move. Prices in Carroteh drift back toward
+    fair value, so a stock far below it tends to recover."""
+    HALF_LIFE = 48
+    WARMUP = 20
+
+    def observe(self, st, prices):
+        """Update the averages with one tick of prices; returns each stock's distance from fair
+        value in units of its typical tick move (negative = cheap)."""
+        a = 1 - 0.5 ** (1 / self.HALF_LIFE)
+        ema, var, last = st.setdefault("ema", {}), st.setdefault("var", {}), st.setdefault("last", {})
+        st["n"] = st.get("n", 0) + 1
+        dev = {}
+        for t, p in prices.items():
+            lp = math.log(p)
+            if t in last:
+                r = lp - last[t]
+                var[t] = 0.97 * var.get(t, r * r) + 0.03 * r * r
+            last[t] = lp
+            ema[t] = ema[t] + a * (lp - ema[t]) if t in ema else lp
+            dev[t] = (lp - ema[t]) / (math.sqrt(var.get(t, 0)) or 1)
+        return dev
+
+    def warm(self, st, history):
+        """Prime the averages from past ticks (oldest first) so the strategy can trade right away."""
+        for prices in history:
+            self.observe(st, prices)
 
 
-class Momentum(Strategy):
-    name = "momentum"
-    kind = "TICK"
-    description = "all-in on top gainer"
+class MeanReversion(FairValue):
+    name = "mean_reversion"
+    kind = "SIGN"
+    description = "buy far below fair value, sell at it"
 
-    def decide(self, ctx, pf, st):
-        if not ctx.open:
-            return []
-        return switch_if_worth_it(pf, dict(ctx.now))
-
-
-class Reversal(Strategy):
-    name = "reversal"
-    kind = "TICK"
-    description = "all-in on top loser"
-
-    def decide(self, ctx, pf, st):
-        if not ctx.open:
-            return []
-        return switch_if_worth_it(pf, {t: -v for t, v in ctx.now.items()})
-
-
-class Trend3(Strategy):
-    name = "trend_3"
-    kind = "TICK"
-    description = "all-in on 3-tick leader"
-
-    LOOKBACK = 3
+    ENTRY = 2.0        # buy when this many typical moves below fair value
+    SLOTS = 2          # most stocks held at once
+    MAX_TICKS = 36     # give up on a position after 12 hours
+    SKIP = ()
 
     def decide(self, ctx, pf, st):
         if not ctx.open or not ctx.prices:
             return []
-        hist = st.setdefault("hist", [])
-        hist.append(ctx.prices)
-        del hist[:-(self.LOOKBACK + 1)]
-        if len(hist) <= self.LOOKBACK:
+        dev = self.observe(st, ctx.prices)
+        if st["n"] < self.WARMUP:
             return []
-        old = hist[0]
-        returns = {t: 100 * (p / old[t] - 1) for t, p in ctx.prices.items() if old.get(t)}
-        return switch_if_worth_it(pf, returns)
-
-
-class SusFlip(Strategy):
-    name = "sus_flip"
-    kind = "TICK"
-    description = "SUS after up ticks, cash after down"
-
-    def decide(self, ctx, pf, st):
-        move = ctx.now.get("SUS")
-        if not ctx.open or move is None:
-            return []
-        holding = bool(pf.shares.get("SUS"))
-        if not holding and move > MIN_EDGE:
-            return hold_only(pf, ["SUS"])
-        if holding and move < -MIN_EDGE:
-            return [("sell", "SUS", "all")]
-        return []
-
-
-class VolatilityChaser(Strategy):
-    name = "volatility_chaser"
-    kind = "TICK"
-    description = "two biggest movers"
-
-    SLOTS = 2
-
-    def decide(self, ctx, pf, st):
-        if not ctx.open or not ctx.now:
-            return []
-        size = {t: abs(v) for t, v in ctx.now.items()}
-        keep = [t for t, q in pf.shares.items() if q]
-        for cand in sorted(size, key=size.get, reverse=True)[:self.SLOTS]:
-            if cand in keep:
-                continue
-            if len(keep) < self.SLOTS:
-                if size[cand] > MIN_EDGE:
-                    keep.append(cand)
+        age = st.setdefault("age", {})
+        keep = []
+        for t in [t for t, q in pf.shares.items() if q]:
+            age[t] = age.get(t, 0) + 1
+            if dev.get(t, 0) < 0 and age[t] < self.MAX_TICKS:
+                keep.append(t)
             else:
-                weakest = min(keep, key=lambda t: size.get(t, 0.0))
-                if size[cand] - size.get(weakest, 0.0) > MIN_EDGE:
-                    keep[keep.index(weakest)] = cand
+                age.pop(t, None)
+        for t in sorted(dev, key=dev.get):
+            if len(keep) >= self.SLOTS:
+                break
+            if t not in keep and t not in self.SKIP and dev[t] < -self.ENTRY:
+                keep.append(t)
+                age[t] = 0
         return hold_only(pf, keep)
 
 
+class MeanReversionNoSus(MeanReversion):
+    name = "mean_rev_no_sus"
+    description = "mean_reversion without SUS"
+    SKIP = ("SUS",)
+
+
+class MeanReversionDaytime(MeanReversion):
+    name = "mean_rev_daytime"
+    description = "mean_reversion, flat overnight"
+
+    def decide(self, ctx, pf, st):
+        orders = super().decide(ctx, pf, st)
+        now = datetime.now(ZoneInfo("America/New_York"))
+        if (now.hour, now.minute) >= (19, 40):   # last ticks before the closing bell
+            return [("sell", t, "all") for t, q in pf.shares.items() if q]
+        return orders
+
+
+class FairValueTilt(FairValue):
+    name = "fair_value_tilt"
+    kind = "HOLD"
+    description = "all six, extra weight below fair value"
+
+    EVERY = 3        # re-check once an hour
+    TILT = 0.5       # how strongly to lean toward cheap stocks
+    DRIFT = 5.0      # percentage points off target before trading
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        self.observe(st, ctx.prices)
+        if st["n"] % self.EVERY:
+            return []
+        ema = st["ema"]
+        gap = {t: math.log(p) - ema[t] for t, p in ctx.prices.items()}
+        w = {t: max(0.0, 1 - self.TILT * gap[t] / 0.2) for t in ctx.prices}
+        total_w = sum(w.values()) or 1
+        w = {t: v / total_w for t, v in w.items()}
+        holdings = {t: q * ctx.prices[t] for t, q in pf.shares.items() if q and t in ctx.prices}
+        total = pf.cash + sum(holdings.values())
+        drift = max(abs(100 * (holdings.get(t, 0) / total - w[t])) for t in ctx.prices)
+        if holdings and drift <= self.DRIFT:
+            return []
+        orders = []
+        for t in sorted(ctx.prices):
+            diff = int(total * 0.97 * w[t] / (ctx.prices[t] * 1.01)) - pf.shares.get(t, 0)
+            if diff < 0:
+                orders.append(("sell", t, -diff))
+            elif diff > 0:
+                orders.append(("buy_qty", t, diff))
+        return orders
+
+
+class FairSwitch(FairValue):
+    name = "fair_switch"
+    kind = "TICK"
+    description = "all-in on the cheapest vs fair value"
+
+    ENTRY = 5.0   # % below fair value before buying from cash
+    EDGE = 2.0    # a new pick must be this many % cheaper than the holding (about the round-trip fee)
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        self.observe(st, ctx.prices)
+        if st["n"] < self.WARMUP:
+            return []
+        cheap = {t: -100 * (math.log(p) - st["ema"][t]) for t, p in ctx.prices.items()}  # % below fair value
+        best = max(cheap, key=cheap.get)
+        held = [t for t, q in pf.shares.items() if q]
+        current = held[0] if held else None
+        if current and cheap[current] <= 0:   # back at fair value: take the profit
+            return hold_only(pf, [best] if cheap[best] > self.ENTRY else [])
+        if best == current:
+            return []
+        bar = cheap[current] if current else self.ENTRY
+        return hold_only(pf, [best]) if cheap[best] - bar > self.EDGE else []
+
+
+class FairScalp(FairValue):
+    name = "fair_scalp"
+    kind = "TICK"
+    description = "buy cheap down-ticks, sell at +5% net"
+
+    DROP = -3.0     # this tick's move must be at least this bad
+    ENTRY = 2.0     # and the stock this many typical moves below fair value
+    TARGET = 5.0    # sell at the first tick that is this % up after both fees
+    STOP = 0.85     # or if it falls 15% below the buy price
+    MAX_TICKS = 9   # or after 3 hours
+    SLOTS = 2
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        dev = self.observe(st, ctx.prices)
+        if st["n"] < self.WARMUP:
+            return []
+        pos = st.setdefault("pos", {})
+        keep = []
+        for t in [t for t, q in pf.shares.items() if q]:
+            p = pos.setdefault(t, {"entry": ctx.prices[t], "age": 0})
+            p["age"] += 1
+            net = 100 * (ctx.prices[t] * 0.99 / (p["entry"] * 1.01) - 1)
+            if net >= self.TARGET or ctx.prices[t] <= p["entry"] * self.STOP or p["age"] >= self.MAX_TICKS:
+                pos.pop(t)
+            else:
+                keep.append(t)
+        for t in list(pos):
+            if t not in keep:
+                pos.pop(t)
+        for t in sorted(dev, key=dev.get):
+            if len(keep) >= self.SLOTS:
+                break
+            if t not in keep and ctx.now.get(t, 0) <= self.DROP and dev[t] < -self.ENTRY:
+                keep.append(t)
+                pos[t] = {"entry": ctx.prices[t], "age": 0}
+        return hold_only(pf, keep)
+
+
+class FairRotate(FairValue):
+    name = "fair_rotate"
+    kind = "TICK"
+    description = "hold the 2 cheapest, swap for cheaper"
+
+    SLOTS = 2
+    ENTRY = 2.0   # typical moves below fair value before buying into an empty slot
+    EDGE = 1.0    # swap a holding only for a stock this many typical moves cheaper
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        dev = self.observe(st, ctx.prices)
+        if st["n"] < self.WARMUP:
+            return []
+        cheap = {t: -d for t, d in dev.items()}
+        keep = [t for t, q in pf.shares.items() if q and cheap.get(t, 0) > 0]   # sell at fair value
+        for t in sorted(cheap, key=cheap.get, reverse=True):
+            if t in keep:
+                continue
+            if len(keep) < self.SLOTS:
+                if cheap[t] > self.ENTRY:
+                    keep.append(t)
+            else:
+                weakest = min(keep, key=cheap.get)
+                if cheap[t] - cheap[weakest] > self.EDGE:
+                    keep[keep.index(weakest)] = t
+        return hold_only(pf, keep)
+
+
+class Monkey(Strategy):
+    name = "monkey"
+    kind = "MNKY"
+    description = "random stock, swaps a third of ticks"
+
+    SWAP_CHANCE = 1 / 3
+
+    def decide(self, ctx, pf, st):
+        if not ctx.open or not ctx.prices:
+            return []
+        held = [t for t, q in pf.shares.items() if q]
+        if held and random.random() > self.SWAP_CHANCE:
+            return []
+        return hold_only(pf, [random.choice(sorted(ctx.prices))])
+
+
 ALL = {s.name: s for s in (
-    EqualWeight(), EqualRebalance(), DipBuyer(), SusCycle(), RegimeRotation(), AmoCarry(),
-    Momentum(), Reversal(), Trend3(), SusFlip(), VolatilityChaser(),
+    MeanReversion(), MeanReversionDaytime(), MeanReversionNoSus(),
+    FairSwitch(), FairScalp(), FairRotate(),
+    FairValueTilt(), EqualWeight(), EqualRebalance(),
+    Monkey(),
 )}
-USES_AMO = {"amo_carry"}
+USES_AMO = set()  # strategies that hold AMO (none at the moment)
 
 # Earlier names, so saved settings and data carry over after renaming.
 LEGACY_NAMES = {
     "boglehead": "equal_weight", "eq_wt": "equal_weight",
     "eq_rebal": "equal_rebalance",
-    "falling_knives": "dip_buyer", "dip": "dip_buyer",
-    "sussy_baka": "sus_cycle", "sus_cyc": "sus_cycle",
-    "vibe_shift": "regime_rotation", "regime": "regime_rotation",
-    "emergency_meeting": "amo_carry", "amo": "amo_carry",
-    "vol_chs": "volatility_chaser",
 }
 
 

@@ -11,7 +11,7 @@ On every market tick (:00, :20 and :40, plus a short delay), the bot:
 
 Give the bot **View Channel** and **Read Message History** in #market-news: Emergency Meeting warnings posted there make it sell AMO immediately instead of at the next tick.
 
-`!cb lb`, `!cb status` and `!cb strats` reply with terminal-style images that look the same on desktop and mobile. Other messages are cards in matching colors: amber for information and alerts, green for things that went through, red for problems.
+`!cb lb`, `!cb status` and `!cb strats` reply with terminal-style images (the leaderboard ends with a chart of every strategy since the last reset, one point per tick, lines coloured by type) that look the same on desktop and mobile. Other messages are cards in matching colors: amber for information and alerts, green for things that went through, red for problems.
 
 It sends the owner a DM for each trade, and on regime changes, policy rate changes, AMO Emergency Meetings and errors.
 
@@ -19,19 +19,18 @@ It sends the owner a DM for each trade, and on regime changes, policy rate chang
 
 | Name | Rules |
 |---|---|
+| `mean_reversion` | Tracks each stock's **fair value**: a slow average of its price (half-life 48 ticks). Buys when a stock is more than 2 typical tick moves below it, holds up to 2 stocks, and sells when the price is back at fair value or after 36 ticks (12 hours). |
+| `mean_rev_daytime` | `mean_reversion`, but sells everything at the last ticks before the closing bell, so nothing is exposed to overnight gaps. |
+| `mean_rev_no_sus` | `mean_reversion`, never buying SUS. |
+| `fair_switch` | Every tick, puts everything in the stock furthest below fair value (at least 5% below to buy from cash). Switches only when another stock is more than 2% cheaper than the one held, about the round-trip fee; sells when the holding is back at fair value. |
+| `fair_scalp` | Every tick, buys a stock (up to 2) that just fell at least 3% and is more than 2 typical moves below fair value. Sells at the first tick it is up 5% after both fees, if it drops 15%, or after 9 ticks (3 hours). |
+| `fair_rotate` | Every tick, holds the 2 stocks furthest below fair value (more than 2 typical moves below to fill an empty slot). Swaps a holding only for a stock at least 1 typical move cheaper; sells a holding once it is back at fair value. |
+| `fair_value_tilt` | Holds all six; once an hour re-weights toward stocks trading below fair value, trading only if a holding is more than 5 percentage points off its target. |
 | `equal_weight` | Buys all six stocks once, as evenly as whole shares allow, then holds. |
 | `equal_rebalance` | Like `equal_weight`, but once a day re-evens the holdings if any stock is more than 10 percentage points off its equal share. Adds a previously skipped stock once it fits. |
-| `dip_buyer` | Buys any stock after a 12%+ one-tick drop; sells at +10% or after 18 open-market ticks (6 hours). Max 3 positions. |
-| `sus_cycle` | Buys SUS at 6 or below; sells one third at 40 and half the remainder at 48; exits if a recession starts while SUS is above 12. |
-| `regime_rotation` | Holds CRT + SUS in Expansion/Boom and HNK + FMR in Recession; trades only when the regime changes. |
-| `amo_carry` | Holds AMO for its daily interest; sells it all at the first Emergency Meeting warning. |
-| `momentum` | All-in on this tick's biggest gainer; switches only when the new leader beats the current holding by more than the fee edge. |
-| `reversal` | All-in on this tick's biggest loser, betting on a bounce; switches only when the new drop is bigger by more than the fee edge. |
-| `trend_3` | All-in on the best performer over the last 3 ticks; switches only when the new leader is ahead by more than the fee edge. |
-| `sus_flip` | Buys SUS after an up tick larger than the fee edge; sells after a down tick larger than the fee edge. |
-| `volatility_chaser` | Splits cash between the two biggest movers, up or down; swaps a holding only when a new mover is bigger by more than the fee edge. |
+| `monkey` | A joke (type MNKY) and a control: holds one random stock and swaps to another random one on about a third of ticks. Shows what fees do to aimless trading. |
 
-The last five re-evaluate every tick but only trade when the signal beats the current position by more than the **fee edge**: `MIN_EDGE = 2.0` percentage points in `strategies.py`, roughly the 1% fee to sell plus 1% to buy. This filters out trades that fees would mostly consume; it does not guarantee a trade is profitable. Raise `MIN_EDGE` for fewer, stronger trades.
+Why fair value: in the logged prices, a stock that is far from its average moves back toward it (half the gap closes in roughly 11–45 ticks depending on the stock), while one tick's move says nothing about the next. The fair-value strategies start from the last three days of logged prices, so they can trade from their first tick.
 
 **Trading assumptions:**
 - **Fees:** stock trades cost 1% each way, and currency trades 0.5% each way.

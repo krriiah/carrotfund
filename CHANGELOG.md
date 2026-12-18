@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.7.0
+- New strategies built on each stock's fair value (a slow average of its price, which prices drift back toward): `mean_reversion`, `mean_rev_daytime`, `mean_rev_no_sus` and `fair_value_tilt`, the every-tick `fair_switch`, `fair_scalp` and `fair_rotate`. They start from the last three days of logged prices.
+- `monkey`, a joke strategy that doubles as a control: it holds a random stock and swaps at random. Its type tag is MNKY.
+- The SIGNAL type tag is now SIGN.
+- `!cb lb` ends with a chart of every strategy and the wallet since the last reset, one point per tick, on a log scale. Lines are coloured like the TYPE tags, the live strategy is amber, the wallet is white, and each line ends in its rank.
+- Leaderboard bars sit right after the names, with a short side for losses and more room for gains.
+- Removed `momentum`, `reversal`, `trend_3`, `sus_flip`, `volatility_chaser` and `regime_rotation` (each lost more than 25% when replayed on Dec 8–18 prices), and `dip_buyer`, `sus_cycle` and `amo_carry`. Their paper data is cleared on startup.
+
 ## v1.6.0
 - Anyone in the server can use `!cb lb`, `!cb status` and `!cb strats`, limited to one command every 10 seconds per person. For them, `!cb` or `!cb help` lists just those three. Settings, trades, `say`, `tick`, `reset` and `update` stay limited to the owner and to users listed in the new optional `ADMIN_IDS` setting in `.env`.
 

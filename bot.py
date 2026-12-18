@@ -356,6 +356,7 @@ class CarrotBot(discord.Client):
             saved = self.store.get(f"paper:{name}")
             pf = Portfolio.from_json(saved) if saved else Portfolio(cash=self.baseline)
             st = self.store.get(f"paper_state:{name}", {})
+            self.warm_up(strat, st)
             accrue_fx(pf, ctx.fx)
             for line in paper_execute(pf, strat.decide(ctx, pf, st), ctx):
                 self.store.trade("paper", name, line)
@@ -363,6 +364,19 @@ class CarrotBot(discord.Client):
             self.store.put(f"paper_state:{name}", st)
             values[name] = pf.value(ctx.prices, ctx.fx)
         self.store.equity(values)
+
+    def warm_up(self, strat, st):
+        """Give a fair-value strategy with no saved state the last few days of logged prices, so it
+        can trade from its first tick instead of spending hours warming up."""
+        if not hasattr(strat, "warm") or st.get("n"):
+            return
+        rows = self.store.db.execute(
+            "SELECT ts, ticker, price FROM prices WHERE ts > ? AND ts < (SELECT MAX(ts) FROM prices) ORDER BY ts",
+            (time.time() - 3 * 86400,)).fetchall()
+        ticks = {}
+        for ts, ticker, price in rows:
+            ticks.setdefault(ts, {})[ticker] = price
+        strat.warm(st, [ticks[ts] for ts in sorted(ticks)])
 
     # ---------- Live trading ----------
     async def live_portfolio(self):
@@ -384,6 +398,7 @@ class CarrotBot(discord.Client):
                                     f"`{CMD_PORTFOLIO}` couldn't be read, so no live trades this tick.", RED))
             return
         st = self.store.get(self.state_key, {})
+        self.warm_up(strat, st)
         orders = strat.decide(ctx, pf, st)
         sells, buys = split_orders(orders)
         for o in sells:
@@ -533,8 +548,14 @@ class CarrotBot(discord.Client):
                 ts, v = latest[s]
                 return {"name": s, "value": v, "total": total[s],
                         "tick": change(s, ts, v, 600), "day": change(s, ts, v, 86400)}
+            start = db.execute("SELECT MIN(ts) FROM equity WHERE strategy != 'LIVE'").fetchone()[0] or 0
+            history = {}
+            for s, ts, v in db.execute("SELECT strategy, ts, value FROM equity WHERE ts >= ? ORDER BY ts",
+                                       (start - 600,)):
+                history.setdefault(s, []).append((ts, v))
             png = render.leaderboard(row("LIVE") if "LIVE" in latest else None,
-                                     [row(s) for s in ranked], self.live, base, self.version)
+                                     [row(s) for s in ranked], self.live, base, self.version,
+                                     history, {n: s.kind for n, s in ALL.items()})
             note = None if self.paper else "Paper trading is off, so strategies aren't updating (`!cb paper on`)."
             return discord.File(png, filename="leaderboard.png"), note
         embed = self.card("🌿 Leaderboard", "\n".join(lines))
@@ -563,7 +584,7 @@ class CarrotBot(discord.Client):
             reply = (discord.File(self.status_image(), filename="status.png"), None) if render \
                 else self.card("🌿 Status", self.status_text())
         elif sub == "strats":
-            note = "TICK strategies only trade when the move beats the ~2% fee"
+            note = "Fair value = a slow average of each stock's price. Prices drift back toward it."
             if render:
                 png = render.strategies([(n, s.kind, s.description) for n, s in ALL.items()], self.live, note)
                 reply = (discord.File(png, filename="strategies.png"), None)
