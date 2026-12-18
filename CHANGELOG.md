@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.7.2
+- Live trades no longer send a DM when they go through; they are still logged in the `trades` table. A DM still arrives when a trade fails.
+
 ## v1.7.1
 - After `!cb live` switches to a fair-value strategy, it sells holdings left by the previous strategy beyond its own limit (1 stock for `fair_switch`, 2 for the others) on the next tick, instead of keeping them until each one recovered.
 

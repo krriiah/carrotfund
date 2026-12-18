@@ -444,7 +444,6 @@ class CarrotBot(discord.Client):
         if not cmd:
             return
         action, what = describe_order(cmd)
-        past = {"Buy": "Bought", "Sell": "Sold", "Send": "Sent"}[action]
         if self.dry:
             self.store.trade("dry", self.live, cmd + note)
             await self.dm(self.card(f"🧪 Would {action.lower()} {what}", f"`{cmd}`{note} · dry run, nothing sent"))
@@ -465,8 +464,8 @@ class CarrotBot(discord.Client):
             self.store.put(self.amo_key, True)
         if not failed and o[0] == "fxsell":
             self.store.put(self.amo_key, False)
-        title = f"❌ Couldn't {action.lower()} {what}" if failed else f"✅ {past} {what}"
-        await self.dm(self.card(title, f"`{cmd}`{note}\n> {first_line(reply)}", RED if failed else GREEN))
+        if failed:   # successful trades are only logged; a DM only when one doesn't go through
+            await self.dm(self.card(f"❌ Couldn't {action.lower()} {what}", f"`{cmd}`{note}\n> {first_line(reply)}", RED))
 
     # ---------- Events between ticks ----------
     async def on_message(self, msg: discord.Message):

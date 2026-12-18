@@ -13,7 +13,7 @@ Give the bot **View Channel** and **Read Message History** in #market-news: Emer
 
 `!cb lb`, `!cb status` and `!cb strats` reply with terminal-style images (the leaderboard ends with a chart of every strategy since the last reset, one point per tick, lines coloured by type) that look the same on desktop and mobile. Other messages are cards in matching colors: amber for information and alerts, green for things that went through, red for problems.
 
-It sends the owner a DM for each trade, and on regime changes, policy rate changes, AMO Emergency Meetings and errors.
+It sends the owner a DM when a live trade fails (successful trades are only logged in the `trades` table), and on regime changes, policy rate changes, AMO Emergency Meetings and errors.
 
 ## Strategies
 
