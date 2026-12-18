@@ -157,6 +157,7 @@ class MeanReversion(FairValue):
                 keep.append(t)
             else:
                 age.pop(t, None)
+        keep = sorted(keep, key=lambda t: dev.get(t, 0))[:self.SLOTS]   # e.g. holdings left by another strategy
         for t in sorted(dev, key=dev.get):
             if len(keep) >= self.SLOTS:
                 break
@@ -236,13 +237,14 @@ class FairSwitch(FairValue):
         cheap = {t: -100 * (math.log(p) - st["ema"][t]) for t, p in ctx.prices.items()}  # % below fair value
         best = max(cheap, key=cheap.get)
         held = [t for t, q in pf.shares.items() if q]
-        current = held[0] if held else None
-        if current and cheap[current] <= 0:   # back at fair value: take the profit
+        current = max(held, key=lambda t: cheap.get(t, -1e9)) if held else None   # the cheapest one held
+        if current and cheap.get(current, 0) <= 0:   # back at fair value: take the profit
             return hold_only(pf, [best] if cheap[best] > self.ENTRY else [])
-        if best == current:
-            return []
         bar = cheap[current] if current else self.ENTRY
-        return hold_only(pf, [best]) if cheap[best] - bar > self.EDGE else []
+        target = best if best != current and cheap[best] - bar > self.EDGE else current
+        if target == current and len(held) <= 1:
+            return []
+        return hold_only(pf, [target] if target else [])   # also trims holdings left by another strategy
 
 
 class FairScalp(FairValue):
@@ -273,6 +275,7 @@ class FairScalp(FairValue):
                 pos.pop(t)
             else:
                 keep.append(t)
+        keep = sorted(keep, key=lambda t: dev.get(t, 0))[:self.SLOTS]   # e.g. holdings left by another strategy
         for t in list(pos):
             if t not in keep:
                 pos.pop(t)
@@ -302,6 +305,7 @@ class FairRotate(FairValue):
             return []
         cheap = {t: -d for t, d in dev.items()}
         keep = [t for t, q in pf.shares.items() if q and cheap.get(t, 0) > 0]   # sell at fair value
+        keep = sorted(keep, key=lambda t: -cheap[t])[:self.SLOTS]   # e.g. holdings left by another strategy
         for t in sorted(cheap, key=cheap.get, reverse=True):
             if t in keep:
                 continue

@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.7.1
+- After `!cb live` switches to a fair-value strategy, it sells holdings left by the previous strategy beyond its own limit (1 stock for `fair_switch`, 2 for the others) on the next tick, instead of keeping them until each one recovered.
+
 ## v1.7.0
 - New strategies built on each stock's fair value (a slow average of its price, which prices drift back toward): `mean_reversion`, `mean_rev_daytime`, `mean_rev_no_sus` and `fair_value_tilt`, the every-tick `fair_switch`, `fair_scalp` and `fair_rotate`. They start from the last three days of logged prices.
 - `monkey`, a joke strategy that doubles as a control: it holds a random stock and swaps at random. Its type tag is MNKY.
